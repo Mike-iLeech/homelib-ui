@@ -91,7 +91,14 @@ public sealed class ShelfIndex(ShelfStore store, IndexState state, MeiliClient m
         }
         foreach (var archive in sources.Keys.Except(zips.Keys))
             Replace(db, archive, null, [], baseline, ct);
-        using var count = db.Sql("SELECT count(*) FROM books");
+        // On startup read the book rows and UID index once in order. A cold sorted
+        // text search otherwise does thousands of random reads on a spinning disk.
+        if (!store.Ready)
+        {
+            using var warm = db.Sql("SELECT count(uid) FROM books NOT INDEXED");
+            warm.ExecuteScalar();
+        }
+        using var count = db.Sql(store.Ready ? "SELECT count(*) FROM books" : "SELECT count(uid) FROM books");
         var actual = (long)count.ExecuteScalar()!;
         if (actual != index.Total && !zips.Values.Any(v => v is "removing" or "importing"))
         {

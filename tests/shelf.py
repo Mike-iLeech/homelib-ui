@@ -197,6 +197,8 @@ with TemporaryDirectory() as folder, container("-p", "127.0.0.1::8080", "-e", "M
         wait_for(lambda: client.api("profile")["index"]["ready"])
         assert client.api("search?shelf=favorites")["total"] == 1
         assert client.api("profile")["favoriteAuthors"] == ["Other Author", "Test Writer"]
+        assert client.api("profile")["index"]["checked"] == 4
+        assert client.api("search?q=zero&order=added")["total"] == 1
         assert client.api("search?days=7")["total"] == 0
     print("PASS persistence after container replacement")
 

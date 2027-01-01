@@ -43,6 +43,7 @@ public sealed class ShelfStore : IDisposable
             CREATE INDEX IF NOT EXISTS byGenres ON books(genres,lang);
             CREATE TABLE IF NOT EXISTS details(uid TEXT PRIMARY KEY, annotation TEXT, publisher TEXT,
                 translator TEXT, year TEXT, isbn TEXT, failed INTEGER);
+            CREATE INDEX IF NOT EXISTS byFailed ON details(failed);
             """);
         create.ExecuteNonQuery();
 
