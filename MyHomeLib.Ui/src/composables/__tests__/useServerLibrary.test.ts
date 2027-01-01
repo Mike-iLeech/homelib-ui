@@ -85,7 +85,7 @@ it("keeps the form usable after a failed query and sends the language separately
         .mockResolvedValueOnce(Response.json({ ready: true, totalBooks: 100 }))
         .mockResolvedValueOnce(Response.json(page))
         .mockResolvedValueOnce(new Response(null, { status: 414 }))
-        .mockResolvedValueOnce(Response.json(page))
+        .mockResolvedValueOnce(Response.json({ ...page, yearCounts: { 2020: 1 } }))
     await state.bootstrap()
     state.searchTerm.value = "bad query"
     await nextTick()
@@ -99,6 +99,7 @@ it("keeps the form usable after a failed query and sends the language separately
     const params = new URL(request.mock.calls[3][0], "http://localhost").searchParams
     expect(params.get("q")).toBe("Толстой")
     expect(params.get("lang")).toBe("ru")
+    expect(state.availableYearRange.value).toEqual({ min: 2008, max: 2025 })
     expect(state.error.value).toBe("")
     expect(state.filteredBooks.value).toHaveLength(1)
 })

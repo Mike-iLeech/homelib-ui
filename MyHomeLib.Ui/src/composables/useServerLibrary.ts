@@ -118,7 +118,8 @@ export function useServerLibrary() {
             page.value = result
             if (number === 1) {
                 genreCounts.value = result.genreCounts
-                if (!selectedYearFrom.value && !selectedYearTo.value) {
+                // Use collection-wide bounds so one search cannot constrain the next.
+                if (checkStatus) {
                     const years = Object.keys(result.yearCounts)
                         .map(Number)
                         .filter((y) => y > 1000)
