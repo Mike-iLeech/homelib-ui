@@ -1,5 +1,6 @@
 """Run with python3 tests/local-refresh.py IMAGE on a Docker host. Uses only synthetic books."""
 import json
+import os
 import subprocess
 import sys
 import time
@@ -250,7 +251,43 @@ def verify_removals(folder, engine, url, image):
         (root / "extra.part").rename(extra)
         wait_for(lambda: count() == 5)
         assert books() == original
+
+        # A corrupt witness must prevent removal, without stopping unrelated additions.
+        first.rename(root / "1.part")
+        for name in set(original) - {first.name}:
+            path = root / name
+            path.rename(root / (name + ".bak"))
+            path.write_bytes(b"bad")
+            old = (root / (name + ".bak")).stat()
+            with path.open("ab") as f:
+                f.truncate(old.st_size)
+            os.utime(path, ns=(old.st_atime_ns, old.st_mtime_ns))
+        with ZipFile(root / "new.zip", "w") as z:
+            z.writestr("new.fb2", data)
+        wait_for(lambda: count() == 6)
+        assert first.name in books()
+        for name in set(original) - {first.name}:
+            (root / (name + ".bak")).replace(root / name)
+        (root / "1.part").rename(first)
+        wait_for(lambda: len(books()) == 6)
     print("PASS share outage, empty mount, missing INPX, mass loss, temporary loss, exact removal and restoration")
+
+    # Force a cold rebuild against a readable directory with unreadable ZIP contents.
+    # The live Meilisearch data must survive until the replacement is complete.
+    first.rename(root / "1.part")
+    first.write_bytes(b"partial")
+    with container("--network", "container:" + engine, "-v", folder + ":/library:ro",
+                   "-e", "Library__InpxPath=/library/catalog/library.inpx",
+                   "-e", "Library__ArchiveDirectory=/library/catalog", "-e", "Library__LocalScanSeconds=1",
+                   "-e", "Library__RemoveMissingArchives=true", "-e", "Library__ForceReindex=true",
+                   "-e", "Meili__IndexUid=removals", "-e", "Meili__Url=http://127.0.0.1:7700", image) as app:
+        wait_for(lambda: "Keeping the existing index" in docker("logs", "--tail", "60", app))
+        stats = docker("exec", engine, "curl", "-fsS", "http://127.0.0.1:7700/indexes/removals/stats")
+        assert json.loads(stats)["numberOfDocuments"] == 6
+        (root / "1.part").replace(first)
+        wait_for(lambda: count() == 6)
+        assert all(books()[name] == book for name, book in original.items())
+    print("PASS failed replacement retained index, healthy replacement succeeded")
 
 
 if __name__ == "__main__":

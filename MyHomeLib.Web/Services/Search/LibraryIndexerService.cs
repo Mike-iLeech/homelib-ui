@@ -258,10 +258,36 @@ public partial class LibraryIndexerService(
                 && UnsafeDrop(known.Count, known.Keys.Count(name => !stable.ContainsKey(name))))))
                 throw new IOException("Local archive directory incomplete. Keeping the existing index.");
             state.Set(IndexPhase.Indexing, "Indexing local archives");
-            await meili.DeleteAllDocumentsAsync(meili.IndexUid, ct);
             using var stream = new MemoryStream(inpx, writable: false);
-            await ApplyInpxAsync(new IndexStateDocument { SchemaVersion = DocumentSchemaVersion },
-                stable, stream, fingerprint, ct);
+            var next = new IndexStateDocument { SchemaVersion = DocumentSchemaVersion };
+            if (documentsHeld == 0)
+                await ApplyInpxAsync(next, stable, stream, fingerprint, ct);
+            else
+            {
+                await meili.RebuildAsync(BookIndexSettings, async staging =>
+                {
+                    using var writer = new LibraryIndexerService(scopeFactory, staging, new IndexState(), libraryConfig, logger);
+                    await writer.ApplyInpxAsync(next, stable, stream, fingerprint, ct);
+                    if (writer._waitingForZip.Keys.Any(stable.ContainsKey))
+                        throw new IOException("Incomplete ZIP during rebuild. Keeping the existing index.");
+                    if (_config.IncludeDeleted)
+                    {
+                        next.LocalZips ??= [];
+                        foreach (var (name, version) in stable)
+                        {
+                            if (next.LocalZips.ContainsKey(name)) continue;
+                            await writer.IndexZipAsync(name, version, null, false, ct);
+                            next.LocalZips[name] = version;
+                        }
+                        await writer.PublishLocalAsync(next, ct);
+                    }
+                    var current = LocalFiles();
+                    if (next.Total == 0 || current.GetValueOrDefault("") != initialFiles[""] ||
+                        stable.Any(p => current.GetValueOrDefault(p.Key) != p.Value))
+                        throw new IOException("Local library changed or empty. Keeping the existing index.");
+                }, ct);
+                state.Ready(next.Total, next.CollectionTitle, next.CollectionVersion, DateTimeOffset.Parse(next.IndexedAt));
+            }
             return IndexOutcome.Rebuilt;
         }
 

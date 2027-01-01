@@ -20,6 +20,47 @@ public class MeiliClient(HttpClient http, IOptions<MeiliConfig> config, ILogger<
 
     public string IndexUid => _config.IndexUid;
 
+    // Both indexes must move together. Never point a live catalog at a half-built replacement.
+    public async Task RebuildAsync(MeiliIndexSettings settings, Func<MeiliClient, Task> populate, CancellationToken ct)
+    {
+        var temp = new MeiliConfig { IndexUid = $"local_build_{Guid.NewGuid():N}", ApiKey = _config.ApiKey };
+        var staging = new MeiliClient(http, Options.Create(temp), logger);
+        try
+        {
+            await staging.EnsureIndexAsync(temp.IndexUid, "uid", ct);
+            await staging.ApplySettingsAsync(temp.IndexUid, settings, ct);
+            await populate(staging);
+            await EnsureIndexAsync(_config.MetaIndexUid, "uid", ct);
+            var task = await PostAsync<object, MeiliTask>("/swap-indexes", new[]
+            {
+                new { indexes = new[] { IndexUid, temp.IndexUid } },
+                new { indexes = new[] { _config.MetaIndexUid, temp.MetaIndexUid } },
+            }, ct);
+            await WaitForTaskAsync(task.TaskUid, ct);
+        }
+        finally
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+            foreach (var uid in new[] { temp.IndexUid, temp.MetaIndexUid })
+            {
+                try
+                {
+                    using var request = new HttpRequestMessage(HttpMethod.Delete, $"/indexes/{uid}");
+                    Authorize(request);
+                    using var response = await http.SendAsync(request, timeout.Token);
+                    if (response.StatusCode == HttpStatusCode.NotFound) continue;
+                    await EnsureSuccessAsync(response, timeout.Token);
+                    var task = await ReadAsync<MeiliTask>(response, timeout.Token);
+                    await WaitForTaskAsync(task.TaskUid, timeout.Token);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "Could not clean up temporary index {Uid}", uid);
+                }
+            }
+        }
+    }
+
     // ── Health ───────────────────────────────────────────────────────────────
 
     public async Task<bool> IsHealthyAsync(CancellationToken ct = default)

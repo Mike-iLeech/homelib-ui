@@ -19,6 +19,19 @@ public partial class LibraryIndexerService
 
     private bool ConfirmMissing(HashSet<string> missing, string witness, string witnessStamp, string inpxStamp)
     {
+        try
+        {
+            return VerifyFiles(missing, witness, witnessStamp, inpxStamp);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            logger.LogWarning(ex, "[Index] cannot confirm archive removal, keeping books");
+            return false;
+        }
+    }
+
+    private bool VerifyFiles(HashSet<string> missing, string witness, string witnessStamp, string inpxStamp)
+    {
         // File.Exists also returns false for access errors. Only ENOENT counts as absence.
         foreach (var name in missing)
         {
