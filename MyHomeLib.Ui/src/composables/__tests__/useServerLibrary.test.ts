@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
 import { effectScope, nextTick } from "vue"
 
+import { setLocale } from "../../services/i18n"
 import { parseView } from "../catalogHistory"
 import { useServerLibrary } from "../useServerLibrary"
 
@@ -332,6 +333,45 @@ it.each([401, 503])("resumes a bookmarked shelf on its original page after %i", 
     expect(state.currentPage.value).toBe(2)
     expect(state.availableYearRange.value).toEqual({ min: 2008, max: 2025 })
     expect(state.extra.value).toEqual({ shelf: "favorites", order: "title" })
+})
+
+it("clamps saved pages to the last available page and replaces the stale URL", async () => {
+    const history = { replaceState: vi.fn(), pushState: vi.fn(), scrollRestoration: "auto" }
+    vi.stubGlobal("window", Object.assign(new EventTarget(), { history, location: { search: "?page=3&order=title" } }))
+    state = scope.run(useServerLibrary)!
+    request.mockResolvedValueOnce(Response.json({ ready: true })).mockImplementation((url: string) =>
+        Promise.resolve(
+            Response.json({
+                ...page,
+                totalPages: 1,
+                page: Number(new URL(url, "http://localhost").searchParams.get("page")),
+            }),
+        ),
+    )
+    await state.bootstrap()
+    expect(state.currentPage.value).toBe(1)
+    expect(history.replaceState.mock.calls.at(-1)?.[2]).toBe("/?order=title")
+    expect(history.pushState).not.toHaveBeenCalled()
+})
+
+it("requests the same page in the new locale when sorting by genre label", async () => {
+    request
+        .mockResolvedValueOnce(Response.json({ ready: true }))
+        .mockImplementation((url: string) =>
+            Promise.resolve(
+                Response.json({ ...page, page: Number(new URL(url, "http://localhost").searchParams.get("page")) }),
+            ),
+        )
+    await state.openQuery("order=-genres&page=2")
+    request.mockClear()
+    try {
+        setLocale("en")
+        await nextTick()
+        await vi.advanceTimersByTimeAsync(0)
+        expect(request.mock.calls[0]?.[0]).toContain("page=2&order=-genres&locale=en")
+    } finally {
+        setLocale("ru")
+    }
 })
 
 it("replaces a clicked language when a language is typed explicitly", async () => {

@@ -79,7 +79,9 @@ export function useServerLibrary() {
 
     watch(
         localeRef,
-        async () => {
+        async (_, previous) => {
+            if (previous && extra.value.order?.endsWith("genres") && status.value?.ready)
+                void load(pendingPage ?? currentPage.value, false, true)
             labels.value = await loadGenreLabels()
         },
         { immediate: true },
@@ -169,6 +171,12 @@ export function useServerLibrary() {
 
             const result: Page = await fetchPage(params)
             if (signal.aborted) return
+            // A saved page can disappear when a shelf shrinks or a ZIP is withdrawn.
+            const last = Math.max(1, result.totalPages)
+            if (number > last) {
+                navigation?.visit(view(last), true)
+                return load(last, checkStatus, true)
+            }
             // Only page one includes all selectable genres, including untagged books.
             if (restoring && number > 1) {
                 params.set("page", "1")
