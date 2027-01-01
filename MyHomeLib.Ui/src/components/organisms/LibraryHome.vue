@@ -1,32 +1,12 @@
 <script setup lang="ts">
-import { onScopeDispose, ref } from "vue"
-import { randomBook } from "../../composables/useServerLibrary"
-import { type Catalog, type Shelf, tr } from "../../composables/useShelf"
+import { type Catalog, type Shelf, tr, useLuckyBook } from "../../composables/useShelf"
 import { useI18nState } from "../../services/i18n"
 import LibraryLogo from "../molecules/LibraryLogo.vue"
 import ShelfPreview from "./ShelfPreview.vue"
 
 const { catalog, shelf } = defineProps<{ catalog: Catalog; shelf: Shelf }>()
 const { t } = useI18nState()
-const term = ref("")
-const message = ref("")
-const busy = ref(false)
-const request = new AbortController()
-onScopeDispose(() => request.abort())
-
-async function lucky() {
-    busy.value = true
-    message.value = ""
-    try {
-        const book = await randomBook(term.value, request.signal)
-        if (book) shelf.showCard(book)
-        else message.value = t("table.noBooks")
-    } catch {
-        message.value = t("error.serverSearch")
-    } finally {
-        busy.value = false
-    }
-}
+const { term, message, busy, lucky } = useLuckyBook(shelf)
 </script>
 <template>
     <div

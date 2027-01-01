@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
-import { effectScope, nextTick } from "vue"
+import { effectScope, nextTick, reactive } from "vue"
 
 import { setLocale } from "../../services/i18n"
 import { parseView } from "../catalogHistory"
-import { randomBook, useServerLibrary } from "../useServerLibrary"
+import { type Book, randomBook, useServerLibrary } from "../useServerLibrary"
+import { useLuckyBook } from "../useShelf"
 
 const page = {
     page: 1,
@@ -61,6 +62,30 @@ it("chooses a single random book within the requested language and search", asyn
     request.mockResolvedValueOnce(Response.json({ total: 0, books: [] }))
     expect(await randomBook("missing", signal)).toBeUndefined()
     expect(request).toHaveBeenCalledTimes(3)
+})
+
+it.each(["card", "account"])("discards a late lucky response after opening %s", async (action) => {
+    const shelf = reactive({ card: undefined as Book | undefined, account: false, showCard: vi.fn() })
+    const chooser = scope.run(() => useLuckyBook(shelf))!
+    let reply!: (response: Response) => void
+    request.mockImplementationOnce(
+        () =>
+            new Promise((resolve) => {
+                reply = resolve
+            }),
+    )
+    const pending = chooser.lucky()
+    if (action === "card") shelf.card = { uid: "chosen" } as Book
+    else shelf.account = true
+    await nextTick()
+    expect(request.mock.calls[0][1].signal.aborted).toBe(true)
+    shelf.card = undefined
+    shelf.account = false
+    reply(Response.json({ ...page, totalPages: 1 }))
+    await pending
+    expect(shelf.showCard).not.toHaveBeenCalled()
+    expect(chooser.message.value).toBe("")
+    expect(chooser.busy.value).toBe(false)
 })
 
 it("uses the current reachable pages even without a search term", async () => {

@@ -1,8 +1,8 @@
-import { computed, onScopeDispose, reactive, ref } from "vue"
+import { computed, onScopeDispose, reactive, ref, shallowRef, watch } from "vue"
 
 import { saveBlob } from "../services/apiClient"
-import { localeRef } from "../services/i18n"
-import type { Book, useServerLibrary } from "./useServerLibrary"
+import { localeRef, translate as t } from "../services/i18n"
+import { type Book, randomBook, type useServerLibrary } from "./useServerLibrary"
 
 export type Catalog = ReturnType<typeof useServerLibrary>
 export type Shelf = ReturnType<typeof useShelf>
@@ -29,6 +29,34 @@ type Profile = {
     presets?: { name: string; query: string }[]
     index: { ready: boolean; checked: number; total: number; skipped: number }
 }
+export function useLuckyBook(shelf: Pick<Shelf, "card" | "account" | "showCard">) {
+    const term = ref("")
+    const message = ref("")
+    const request = shallowRef<AbortController>()
+    const cancel = () => request.value?.abort()
+    watch(() => shelf.card || shelf.account, cancel)
+    onScopeDispose(cancel)
+
+    async function lucky() {
+        if (request.value) return
+        request.value = new AbortController()
+        const { signal } = request.value
+        message.value = ""
+        try {
+            const book = await randomBook(term.value, signal)
+            if (signal.aborted || shelf.card || shelf.account) return
+            if (book) shelf.showCard(book)
+            else message.value = t("table.noBooks")
+        } catch {
+            if (!signal.aborted) message.value = t("error.serverSearch")
+        } finally {
+            request.value = undefined
+        }
+    }
+
+    return { term, message, busy: computed(() => !!request.value), lucky }
+}
+
 export const endpoint = "/api/shelf/"
 export function useShelf(catalog: Catalog) {
     const profile = ref<Profile>()
