@@ -66,30 +66,38 @@ def verify(root, url):
            b'</title-info></description><body/></FictionBook>'
     wait_for(lambda: status()["ready"])
     assert [b["title"] for b in search()] == ["Original"]
-    second = root / "2.zip"
+    with ZipFile(root / "2.zip", "w") as z:
+        z.writestr("2.fb2", data)
+        z.writestr("22.fb2", data.replace(b"Standalone", b"Bonus"))
+    wait_for(lambda: status()["totalBooks"] == 3)
+    assert sorted(b["title"] for b in search()) == ["Announced", "Bonus", "Original"]
+    print("PASS archive announced at first startup, including unlisted FB2")
+    write_inpx(root / "library.inpx", ["Original"])
+    second = root / "7.zip"
     second.write_bytes(b"partial")
     time.sleep(3)
-    assert status()["ready"] and len(search()) == 1
+    assert status()["ready"] and len(search()) == 3
     with ZipFile(second, "w") as z:
-        z.writestr("2.fb2", data)
-    wait_for(lambda: status()["totalBooks"] == 2)
+        z.writestr("7.fb2", data)
+    wait_for(lambda: status()["totalBooks"] == 4)
     book = next(b for b in search() if b["title"] == "Standalone")
     assert book["authors"] == "Test Writer" and book["genres"] == ["sf"]
     assert get("/download/" + book["uid"]) == data
     inpx = root / "library.inpx"
     inpx.write_bytes(b"partial")
     time.sleep(3)
-    assert status()["ready"] and len(search()) == 2
+    assert status()["ready"] and len(search()) == 4
     write_inpx(inpx, ["Original", "Official", "Third"], extra=True)
-    wait_for(lambda: sorted(b["title"] for b in search()) == ["Official", "Original"])
+    wait_for(lambda: sorted(b["title"] for b in search()) == ["Bonus", "Official", "Original", "Standalone"])
     with ZipFile(root / "3.zip", "w") as z:
         z.writestr("3.fb2", data)
-    wait_for(lambda: status()["totalBooks"] == 3)
+    wait_for(lambda: status()["totalBooks"] == 5)
     with ZipFile(root / "3.zip", "a") as z:
         z.writestr("4.fb2", data.replace(b"Standalone", b"Extra"))
         z.writestr("5.fb2", data.replace(b"Standalone", b"Unlisted"))
-    wait_for(lambda: status()["totalBooks"] == 5)
-    assert sorted(b["title"] for b in search()) == ["CatalogExtra", "Official", "Original", "Third", "Unlisted"]
+    wait_for(lambda: status()["totalBooks"] == 7)
+    assert sorted(b["title"] for b in search()) == [
+        "Bonus", "CatalogExtra", "Official", "Original", "Standalone", "Third", "Unlisted"]
     assert get("/download/" + book["uid"]) == data
     before = status()["indexedAt"]
     time.sleep(3)
@@ -99,7 +107,7 @@ def verify(root, url):
     assert any(b["title"] == "CatalogExtra" for b in search())
     with ZipFile(root / "6.zip", "w") as z:
         z.writestr("6.fb2", data)
-    wait_for(lambda: status()["totalBooks"] == 6)
+    wait_for(lambda: status()["totalBooks"] == 8)
     print("PASS partial ZIP, ZIP-only, broken INPX, partial INPX before ZIP, stable UID, idle scan")
 
 
@@ -142,7 +150,7 @@ if __name__ == "__main__":
     ) as engine:
         root = Path(folder)
         root.chmod(0o755)
-        write_inpx(root / "library.inpx", ["Original"])
+        write_inpx(root / "library.inpx", ["Original", "Announced"])
         with ZipFile(root / "1.zip", "w") as z:
             z.writestr("1.fb2", "fixture")
         url = "http://" + docker("port", engine, "8080/tcp")

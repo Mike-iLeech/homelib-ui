@@ -273,6 +273,20 @@ public partial class LibraryIndexerService(
             .Select(a => a.Key)
             .ToHashSet();
 
+        // A first INPX can announce ZIPs before they arrive on the share.
+        var indexedArchives = fingerprint.Archives.ToDictionary();
+        if (monitor && isFirstBuild)
+        {
+            var present = new DirectoryInfo(_config.ArchiveDirectory!).EnumerateFiles()
+                .Where(f => !f.Attributes.HasFlag(FileAttributes.ReparsePoint)).Select(f => f.Name).ToHashSet();
+            foreach (var missing in fingerprint.Archives.Keys.Where(name => !present.Contains(name)))
+            {
+                indexedArchives.Remove(missing);
+                changed.Remove(missing);
+                signature = "pending";
+            }
+        }
+
         var removed = storedArchives.Keys
             .Where(name => !fingerprint.Archives.ContainsKey(name))
             .ToList();
@@ -303,7 +317,7 @@ public partial class LibraryIndexerService(
             }
         }
 
-        var indexed = await IndexBooksAsync(inpx, changed, indexEverything: isFirstBuild, ct);
+        var indexed = await IndexBooksAsync(inpx, changed, indexEverything: isFirstBuild && !monitor, ct);
 
         // Documents are upserted by uid, so the collection total is whatever the engine now
         // holds rather than what this run happened to push.
@@ -319,7 +333,7 @@ public partial class LibraryIndexerService(
             CollectionVersion = metadata.Version,
             IndexedAt = indexedAt.ToString("O"),
             SchemaVersion = DocumentSchemaVersion,
-            Archives = fingerprint.Archives.ToDictionary(a => a.Key, a => a.Value),
+            Archives = indexedArchives,
         }, ct);
 
         logger.LogInformation("[Index] done — {Pushed:N0} pushed, {Total:N0} in the collection", indexed, total);

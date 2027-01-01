@@ -32,6 +32,8 @@ public partial class LibraryIndexerService
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
+                // A failed Meilisearch write may have consumed the last pending ZIP.
+                appliedInpx = null;
                 logger.LogWarning(ex, "[Index] local scan failed, will retry");
             }
 
@@ -54,6 +56,7 @@ public partial class LibraryIndexerService
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
             {
+                appliedInpx = null;
                 logger.LogWarning(ex, "[Index] cannot refresh local INPX yet");
             }
         }
