@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Cors;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Options;
+using MyHomeLib.Library;
 using MyHomeLib.Web.Models;
 using MyHomeLib.Web.Services;
 using MyHomeLib.Web.Services.Models;
@@ -31,6 +32,15 @@ public class LibraryController(
     [HttpPost("inpx")]
     public async Task<IActionResult> GetInpx(CancellationToken ct)
     {
+        if (!string.IsNullOrWhiteSpace(_config.InpxPath))
+        {
+            if (!System.IO.File.Exists(_config.InpxPath))
+                return StatusCode(503, "Library index is unavailable.");
+
+            return PhysicalFile(Path.GetFullPath(_config.InpxPath), "application/octet-stream",
+                Path.GetFileName(_config.InpxPath));
+        }
+
         if (!TryGetMagnet(out var magnetUri, out var failure)) return failure;
 
         return await ExecuteAsync(ct, async () =>
@@ -54,6 +64,14 @@ public class LibraryController(
             || string.IsNullOrWhiteSpace(request.Ext))
         {
             return BadRequest(localizer["archiveFile, file and ext are required."]);
+        }
+
+        if (!string.IsNullOrWhiteSpace(_config.ArchiveDirectory))
+        {
+            // Resolve the indexed book through the same guarded GET used by OPDS and e-readers.
+            var uid = BookUid.For(request.ArchiveFile, request.File, request.Ext.TrimStart('.'));
+            Response.Headers.Location = Url.Action(nameof(DownloadController.Raw), "Download", new { uid });
+            return StatusCode(StatusCodes.Status303SeeOther);
         }
 
         if (!TryGetMagnet(out var magnetUri, out var failure)) return failure;

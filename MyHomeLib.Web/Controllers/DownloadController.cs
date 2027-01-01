@@ -36,8 +36,8 @@ public class DownloadController(
 
         try
         {
-            var payload = await downloads.DownloadAsync(book, zipped, ct);
-            return File(payload.Data, payload.ContentType, payload.FileName);
+            await downloads.DownloadAsync(book, zipped, HttpContext, ct);
+            return new EmptyResult();
         }
         catch (TaskCanceledException) when (ct.IsCancellationRequested)
         {
@@ -49,16 +49,21 @@ public class DownloadController(
             Response.Headers.RetryAfter = "30";
             return StatusCode(StatusCodes.Status503ServiceUnavailable, ex.Message);
         }
-        catch (FileNotFoundException ex)
+        catch (FileNotFoundException ex) when (!Response.HasStarted)
         {
             logger.LogWarning(ex, "[Download] {Uid} missing in archive", uid);
-            return NotFound(ex.Message);
+            return NotFound("Book or archive not found.");
         }
-        catch (InvalidOperationException ex)
+        catch (Exception ex) when (!Response.HasStarted && ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(ex, "[Download] Unable to read archive for {Uid}", uid);
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, "Library archive is unavailable.");
+        }
+        catch (InvalidOperationException ex) when (!Response.HasStarted)
         {
             return StatusCode(StatusCodes.Status503ServiceUnavailable, ex.Message);
         }
-        catch (Exception ex) when (ex is HttpRequestException or TimeoutException or TaskCanceledException)
+        catch (Exception ex) when (!Response.HasStarted && ex is HttpRequestException or TimeoutException or TaskCanceledException)
         {
             logger.LogWarning(ex, "[Download] TorrServe unavailable for {Uid}", uid);
             return StatusCode(StatusCodes.Status503ServiceUnavailable, "TorrServe is unavailable. Try again later.");

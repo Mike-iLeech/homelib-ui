@@ -185,8 +185,9 @@ npm run dev
 
 | Ключ | Обязательно | По умолчанию | Описание |
 |------|-------------|--------------|----------|
-| `MagnetUri` | Да | — | Магнет-ссылка библиотеки. Без неё книги не скачиваются |
-| `InpxPath` | Нет | — | Локальный `.inpx`: индексация без обращения к TorrServe (для разработки) |
+| `MagnetUri` | Для торрента | — | Магнет-ссылка библиотеки |
+| `InpxPath` | Для локального индекса | — | Путь к файлу INPX для индексации и загрузки в браузер |
+| `ArchiveDirectory` | Для локальных ZIP | — | Каталог с архивами из INPX. Подключите его только для чтения. Приоритет перед TorrServe |
 | `Title` | Нет | `MyHomeLib` | Название коллекции, если его нет в самом INPX |
 | `ForceReindex` | Нет | `false` | Переиндексировать при старте, даже если ничего не изменилось |
 | `IncludeDeleted` | Нет | `true` | Индексировать книги, помеченные в INPX как удалённые. Флаг означает «снято с сайта», а не «нет в торренте» — файл почти всегда на месте |
@@ -535,8 +536,9 @@ npm run dev
 
 | Key | Required | Default | Description |
 |-----|----------|---------|-------------|
-| `MagnetUri` | Yes | — | Magnet URI of the library. Without it books cannot be downloaded |
-| `InpxPath` | No | — | Local `.inpx` to index without contacting TorrServe (development) |
+| `MagnetUri` | For torrents | — | Library magnet URI |
+| `InpxPath` | For a local index | — | INPX file used for indexing and served to the browser |
+| `ArchiveDirectory` | For local ZIPs | — | Read-only directory containing the ZIPs named in the INPX. Takes precedence over TorrServe |
 | `Title` | No | `MyHomeLib` | Collection name, used when the INPX does not carry one |
 | `ForceReindex` | No | `false` | Rebuild on startup even when nothing changed |
 | `IncludeDeleted` | No | `true` | Index books the INPX flags as deleted. The flag means "withdrawn from the website", not "missing from the torrent" — the file is almost always there |
