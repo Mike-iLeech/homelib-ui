@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue"
 import type { Book } from "../../composables/useServerLibrary"
-import { type Shelf, statuses, tr } from "../../composables/useShelf"
+import { authorLink, type Shelf, statuses, tr } from "../../composables/useShelf"
 import { apiClient } from "../../services/apiClient"
 
 const { shelf } = defineProps<{ shelf: Shelf }>()
 const profile = computed(() => shelf.profile!)
 const colors = { reading: "bg-indigo-500", want: "bg-sky-500", read: "bg-emerald-500", dropped: "bg-amber-500" }
-const authorLink = (name: string) => "?" + new URLSearchParams({ author: name })
 const editing = ref(false)
 const input = ref<HTMLInputElement>()
 const query = ref("")
@@ -25,7 +24,7 @@ async function edit(active: boolean) {
 }
 
 async function choose(name: string) {
-    if (await shelf.setFavoriteAuthor(name)) await edit(false)
+    if (await shelf.setFavoriteAuthor(name)) await edit(true)
 }
 
 watch(query, (value, _, onCleanup) => {
@@ -87,7 +86,8 @@ watch(query, (value, _, onCleanup) => {
                         class="mr-1 text-amber-500"
                         >★</span
                     >
-                    {{ tr("Любимый автор", "Favorite author") }}
+                    {{ tr("Любимые авторы", "Favorite authors") }}
+                    <span class="text-base-content/65 ml-1">{{ shelf.favoriteAuthors.length }}</span>
                 </h3>
                 <button
                     :aria-expanded="editing"
@@ -95,32 +95,34 @@ watch(query, (value, _, onCleanup) => {
                     :disabled="shelf.busy"
                     @click="edit(!editing)"
                 >
-                    {{
-                        editing
-                            ? tr("Отмена", "Cancel")
-                            : profile.favoriteAuthor
-                              ? tr("Изменить", "Change")
-                              : tr("Выбрать", "Choose")
-                    }}
+                    {{ editing ? tr("Готово", "Done") : tr("Добавить", "Add") }}
                 </button>
             </div>
-            <div
-                v-if="profile.favoriteAuthor"
-                class="mt-1 flex items-center justify-between gap-2"
+            <ul
+                v-if="shelf.favoriteAuthors.length"
+                class="mt-1 max-h-40 divide-y divide-amber-500/15 overflow-y-auto"
+                data-test="favorite-author-list"
             >
-                <a
-                    class="link link-hover font-medium wrap-anywhere"
-                    :href="authorLink(profile.favoriteAuthor)"
-                    >{{ profile.favoriteAuthor }}</a
+                <li
+                    v-for="name in shelf.favoriteAuthors"
+                    :key="name"
+                    class="flex items-center justify-between gap-2 py-1.5"
                 >
-                <button
-                    class="btn btn-ghost btn-xs"
-                    :disabled="shelf.busy"
-                    @click="shelf.setFavoriteAuthor(profile.favoriteAuthor, true)"
-                >
-                    {{ tr("Убрать", "Clear") }}
-                </button>
-            </div>
+                    <a
+                        class="link link-hover min-w-0 font-medium wrap-anywhere"
+                        :href="authorLink(name)"
+                        >{{ name }}</a
+                    >
+                    <button
+                        :aria-label="tr('Убрать из любимых', 'Remove from favorites') + ' · ' + name"
+                        class="btn btn-ghost btn-xs shrink-0"
+                        :disabled="shelf.busy"
+                        @click="shelf.setFavoriteAuthor(name, true)"
+                    >
+                        {{ tr("Убрать", "Remove") }}
+                    </button>
+                </li>
+            </ul>
             <div
                 v-if="editing"
                 class="mt-3"
@@ -159,10 +161,15 @@ watch(query, (value, _, onCleanup) => {
                     v-for="name in choices"
                     :key="name"
                     class="btn btn-ghost btn-sm h-auto w-full justify-start py-2 text-left wrap-anywhere"
-                    :disabled="shelf.busy"
+                    :disabled="shelf.busy || shelf.favoriteAuthors.includes(name)"
                     @click="choose(name)"
                 >
                     {{ name }}
+                    <span
+                        v-if="shelf.favoriteAuthors.includes(name)"
+                        class="ml-auto"
+                        >✓ {{ tr("В любимых", "Added") }}</span
+                    >
                 </button>
             </div>
         </section>
@@ -240,20 +247,20 @@ watch(query, (value, _, onCleanup) => {
                     >
                     <button
                         :aria-label="
-                            (profile.favoriteAuthor === name
+                            (shelf.favoriteAuthors.includes(name)
                                 ? tr('Убрать из любимых', 'Clear favorite')
-                                : tr('Сделать любимым', 'Set as favorite')) +
+                                : tr('Добавить в любимые', 'Add to favorites')) +
                             ' · ' +
                             name
                         "
-                        :aria-pressed="profile.favoriteAuthor === name"
+                        :aria-pressed="shelf.favoriteAuthors.includes(name)"
                         class="btn btn-ghost btn-sm btn-circle text-lg"
-                        :class="{ 'text-amber-500': profile.favoriteAuthor === name }"
+                        :class="{ 'text-amber-500': shelf.favoriteAuthors.includes(name) }"
                         :disabled="shelf.busy"
                         :title="tr('Любимый автор', 'Favorite author')"
-                        @click="profile.favoriteAuthor === name ? shelf.setFavoriteAuthor(name, true) : choose(name)"
+                        @click="shelf.setFavoriteAuthor(name, shelf.favoriteAuthors.includes(name))"
                     >
-                        {{ profile.favoriteAuthor === name ? "★" : "☆" }}
+                        {{ shelf.favoriteAuthors.includes(name) ? "★" : "☆" }}
                     </button>
                     <button
                         class="btn btn-ghost btn-xs"

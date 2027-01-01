@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue"
 import { type Shelf, type Catalog, tr } from "../../composables/useShelf"
-import { splitSearchTerm } from "../../composables/useServerLibrary"
+import { type BookFilter, splitSearchTerm } from "../../composables/useServerLibrary"
 import { useI18nState } from "../../services/i18n"
 const { shelf, catalog } = defineProps<{ shelf: Shelf; catalog: Catalog }>()
 const { t } = useI18nState()
 const extra = catalog.extra
+const excludeMode = catalog.excludeMode
 const index = computed(() => shelf.profile?.index)
 const profile = computed(() => shelf.profile)
 const preset = ref("")
@@ -31,17 +32,19 @@ async function save() {
 
 const chips = computed(() => {
     const { searchTerm, selectedYearFrom: from, selectedYearTo: to } = catalog
-    const result = catalog.activeFilters.value.map((f) => ({
-        label:
-            (f.exclude ? "− " : "") +
-            t("search." + f.field) +
-            " · " +
-            (f.field === "genre" ? catalog.genreLabel(f.value) : f.value),
-        exclude: !!f.exclude,
-        remove: () => catalog.removeFilter(f),
-    }))
-    function add(label: string, remove: () => void) {
-        result.push({ label, remove, exclude: false })
+    const result: { label: string; remove: () => void; filter?: BookFilter }[] = catalog.activeFilters.value.map(
+        (f) => ({
+            label:
+                (f.exclude ? "− " : "") +
+                t("search." + f.field) +
+                " · " +
+                (f.field === "genre" ? catalog.genreLabel(f.value) : f.value),
+            filter: f,
+            remove: () => catalog.removeFilter(f),
+        }),
+    )
+    function add(label: string, remove: () => void, filter?: BookFilter) {
+        result.push({ label, remove, filter })
     }
     const { text, lang } = splitSearchTerm(searchTerm.value)
     function replaceTerm(value: string) {
@@ -49,7 +52,7 @@ const chips = computed(() => {
         searchTerm.value = value
     }
     if (text) add(tr("Поиск", "Search") + " · " + text, () => replaceTerm(lang ? "lang:" + lang : ""))
-    if (lang) add(t("search.lang") + " · " + lang, () => replaceTerm(text))
+    if (lang) add(t("search.lang") + " · " + lang, () => replaceTerm(text), { field: "lang", value: lang })
     if (from.value || to.value)
         add(t("yearRange.title") + " · " + (from.value || "…") + "–" + (to.value || "…"), catalog.clearYearFilter)
     const { days, shelf: section, work, unique } = extra.value
@@ -71,28 +74,54 @@ const chips = computed(() => {
             v-if="chips.length"
             class="flex min-w-0 flex-wrap gap-1.5"
         >
-            <button
+            <div
                 v-for="(chip, i) in chips"
                 :key="i"
-                class="btn btn-sm border-primary/30 bg-primary/10 hover:bg-primary/20 text-base-content h-auto max-w-full py-1 text-left whitespace-normal"
-                :class="{ '!border-error !bg-error/10': chip.exclude }"
-                data-test="active-filter"
-                :title="t('search.removeFilter')"
-                @click="chip.remove"
+                class="join max-w-full"
             >
-                <span class="min-w-0 wrap-anywhere"
-                    ><span class="sr-only">{{ t("search.removeFilter") }} </span>{{ chip.label }}</span
+                <button
+                    v-if="chip.filter && index?.ready"
+                    :aria-label="t(chip.filter.exclude ? 'search.include' : 'search.exclude') + ' · ' + chip.label"
+                    class="btn btn-sm join-item border-base-300 h-auto shrink-0 px-2 text-base"
+                    :class="chip.filter.exclude ? 'hover:bg-primary/10' : 'hover:bg-error/10'"
+                    data-test="invert-filter"
+                    :title="t(chip.filter.exclude ? 'search.include' : 'search.exclude')"
+                    @click="catalog.browse({ ...chip.filter, exclude: !chip.filter.exclude }, true)"
                 >
-                <span aria-hidden="true">×</span>
-            </button>
+                    {{ chip.filter.exclude ? "+" : "−" }}
+                </button>
+                <button
+                    class="btn btn-sm join-item border-primary/30 bg-primary/10 hover:bg-primary/20 text-base-content h-auto min-w-0 py-1 text-left whitespace-normal"
+                    :class="{ '!border-error !bg-error/10': chip.filter?.exclude }"
+                    data-test="active-filter"
+                    :title="t('search.removeFilter')"
+                    @click="chip.remove"
+                >
+                    <span class="min-w-0 wrap-anywhere"
+                        ><span class="sr-only">{{ t("search.removeFilter") }} </span>{{ chip.label }}</span
+                    >
+                    <span aria-hidden="true">×</span>
+                </button>
+            </div>
         </div>
         <button
             class="btn btn-sm border-primary/40 bg-primary/10 text-base-content hover:bg-primary/20"
             data-test="reset-filters"
-            :disabled="!chips.length"
+            :disabled="!chips.length && !excludeMode"
             @click="catalog.resetFilters"
         >
             {{ tr("Сбросить фильтры", "Reset filters") }}
+        </button>
+        <button
+            v-if="index?.ready"
+            :aria-pressed="excludeMode"
+            class="btn btn-sm"
+            :class="{ 'border-error/50 bg-error/10': excludeMode }"
+            data-test="exclude-mode"
+            @click="excludeMode = !excludeMode"
+        >
+            <span aria-hidden="true">{{ excludeMode ? "✓" : "−" }}</span>
+            {{ tr("Исключать по клику", "Click to exclude") }}
         </button>
         <div
             class="bg-base-200 rounded-xl p-3 text-xs"
@@ -103,7 +132,13 @@ const chips = computed(() => {
             </p>
             <dl class="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5">
                 <dt>{{ tr("Клик", "Click") }}</dt>
-                <dd>{{ tr("Только этот фильтр", "Use only this filter") }}</dd>
+                <dd>
+                    {{
+                        excludeMode && index?.ready
+                            ? tr("Исключить значение", "Exclude this value")
+                            : tr("Только этот фильтр", "Use only this filter")
+                    }}
+                </dd>
                 <dt><kbd class="kbd kbd-xs">Shift</kbd> + {{ tr("клик", "click") }}</dt>
                 <dd>{{ tr("Добавить фильтр", "Add a filter") }}</dd>
                 <template v-if="index?.ready">

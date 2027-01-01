@@ -11,6 +11,8 @@ const isCollapsed = useLocalStorage(mobile ? "homelib.filters.mobile" : "homelib
 defineProps<{
     genres: Array<{ genre: string; label: string; count: number }>
     selectedGenres: string[]
+    canExclude?: boolean
+    hasExcludedGenres?: boolean
     yearFrom: number | null
     yearTo: number | null
     availableYearRange: { min: number; max: number } | null
@@ -18,6 +20,7 @@ defineProps<{
 
 defineEmits<{
     (e: "toggle", genre: string): void
+    (e: "exclude", genre: string): void
     (e: "clear"): void
     (e: "yearFrom", value: number | null): void
     (e: "yearTo", value: number | null): void
@@ -99,10 +102,13 @@ function toggleCollapse() {
                 />
             </div>
             <GenreList
+                :canExclude="canExclude"
                 data-test="genre-list"
                 :genres="genres"
+                :hasExcludedGenres="hasExcludedGenres"
                 :selectedGenres="selectedGenres"
                 @clear="$emit('clear')"
+                @exclude="(g) => $emit('exclude', g)"
                 @toggle="(g) => $emit('toggle', g)"
             />
         </div>

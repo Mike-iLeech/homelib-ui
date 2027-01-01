@@ -5,6 +5,7 @@ import { useI18nState } from "../../services/i18n"
 const { shelf, catalog } = defineProps<{ shelf: Shelf; catalog: Catalog }>()
 const { t } = useI18nState()
 const extra = catalog.extra
+const excludeMode = catalog.excludeMode
 const index = computed(() => shelf.profile?.index)
 const series = computed(() => catalog.activeFilters.value.find((f) => f.field === "series" && !f.exclude)?.value)
 const columns = ["title", "authors", "series", "genres", "lang", "added"]
@@ -17,6 +18,13 @@ const columns = ["title", "authors", "series", "genres", "lang", "added"]
                 @click="catalog.resetAll"
             >
                 {{ tr("Весь каталог", "Catalog") }}
+            </button>
+            <button
+                v-if="excludeMode && index?.ready"
+                class="btn btn-sm border-error/50 bg-error/10"
+                @click="excludeMode = false"
+            >
+                {{ tr("Исключение по клику", "Click to exclude") }} ×
             </button>
             <button
                 v-if="series"

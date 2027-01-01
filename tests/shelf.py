@@ -3,6 +3,7 @@ import http.cookiejar
 import importlib
 import io
 import json
+import sqlite3
 import sys
 import urllib.error
 import urllib.parse
@@ -91,8 +92,9 @@ def check():
     a.api("favorite-author", writer, 409, False)
     a.api("favorite-author", dict(name=" "), 400)
     a.api("favorite-author", writer, 204)
-    assert a.api("profile")["favoriteAuthor"] == "Test Writer"
-    assert not b.api("profile").get("favoriteAuthor")
+    a.api("favorite-author", writer, 204)
+    assert a.api("profile")["favoriteAuthors"] == ["Test Writer"]
+    assert b.api("profile")["favoriteAuthors"] == []
     assert a.api("profile")["counts"] == dict(read=1, reading=0, want=0, dropped=0, favorites=1)
     assert not any(b.api("profile")["counts"].values())
     for status in ("reading", "want", "dropped", "read"):
@@ -100,11 +102,17 @@ def check():
         counts = a.api("profile")["counts"]
         assert counts[status] == counts["favorites"] == 1 and sum(counts.values()) == 2
     a.api("favorite-author", dict(name="Other Author"), 204)
+    assert a.api("profile")["favoriteAuthors"] == ["Other Author", "Test Writer"]
     assert a.api("profile")["favoriteAuthor"] == "Other Author"
+    b.api("favorite-author", writer, 204)
+    a.api("favorite-author", dict(name="Test Writer", remove=True), 204)
+    assert a.api("profile")["favoriteAuthors"] == ["Other Author"]
+    assert b.api("profile")["favoriteAuthors"] == ["Test Writer"]
     a.api("favorite-author", dict(name="Other Author", remove=True), 204)
-    assert not a.api("profile").get("favoriteAuthor") and a.api("profile")["follows"] == ["Test Writer"]
+    assert a.api("profile")["favoriteAuthors"] == [] and a.api("profile")["follows"] == ["Test Writer"]
     a.api("favorite-author", writer, 204)
-    print("PASS profile counts, favorite author, change, clear, account isolation")
+    a.api("favorite-author", dict(name="Other Author"), 204)
+    print("PASS profile counts, multiple favorite authors, duplicate, removal, account isolation")
     assert a.api("search?shelf=feed")["total"] == 0
     for shelf in ["list:Test", "favorites", "rated", "read"]:
         assert a.api("search?shelf=" + shelf)["total"] == 1
@@ -150,16 +158,26 @@ with TemporaryDirectory() as folder, container("-p", "127.0.0.1::8080", "-e", "M
             "-e", "Library__InpxPath=/library/library.inpx", "-e", "Library__ArchiveDirectory=/library",
             "-e", "Library__ShelfPath=/library/data", "-e", "Library__LocalScanSeconds=5",
             "-e", "Library__RemoveMissingArchives=true", "-e", "Meili__Url=http://127.0.0.1:7700", sys.argv[1]]
+    # Exercise an upgrade of a library that already has favorite authors.
+    (root / "data").mkdir()
+    with sqlite3.connect(root / "data/shelf.db") as db:
+        db.execute("CREATE TABLE favorite_authors(owner TEXT PRIMARY KEY, author TEXT NOT NULL)")
+        db.executemany("INSERT INTO favorite_authors VALUES(?,?)", [("legacy1", "Writer"), ("legacy2", "Writer")])
+    db.close()
     with container(*args) as app:
         try:
             client = check()
         except Exception:
             print(helpers.docker("logs", "--tail", "45", app))
             raise
+    with sqlite3.connect(root / "data/shelf.db") as db:
+        assert db.execute("SELECT owner,author FROM favorite_authors WHERE owner LIKE 'legacy%' ORDER BY owner").fetchall() == [
+            ("legacy1", "Writer"), ("legacy2", "Writer")]
+    db.close()
     with container(*args):
         wait_for(lambda: client.api("profile")["index"]["ready"])
         assert client.api("search?shelf=favorites")["total"] == 1
-        assert client.api("profile")["favoriteAuthor"] == "Test Writer"
+        assert client.api("profile")["favoriteAuthors"] == ["Other Author", "Test Writer"]
         assert client.api("search?days=7")["total"] == 0
     print("PASS persistence after container replacement")
 

@@ -7,6 +7,7 @@ import { type Book, randomBook, type useServerLibrary } from "./useServerLibrary
 export type Catalog = ReturnType<typeof useServerLibrary>
 export type Shelf = ReturnType<typeof useShelf>
 export const tr = (ru: string, en: string) => (localeRef.value === "ru" ? ru : en)
+export const authorLink = (name: string) => "?" + new URLSearchParams({ author: name })
 export const statuses = () => ({
     want: tr("Хочу прочитать", "Want to read"),
     reading: tr("Читаю", "Reading"),
@@ -26,7 +27,7 @@ type Profile = {
     name?: string
     marks?: Mark[]
     counts?: Record<keyof ReturnType<typeof statuses> | "favorites", number> | null
-    favoriteAuthor?: string | null
+    favoriteAuthors?: string[]
     follows?: string[]
     presets?: { name: string; query: string }[]
     index: { ready: boolean; checked: number; total: number; skipped: number }
@@ -207,6 +208,7 @@ export function useShelf(catalog: Catalog) {
         send,
         bundle,
         follow,
+        favoriteAuthors: computed(() => profile.value?.favoriteAuthors ?? []),
         setFavoriteAuthor: (name: string, remove = false) => send("favorite-author", { name, remove }),
         sortBy: (key: string) => catalog.update({ order: catalog.extra.value.order === key ? "-" + key : key }),
         showCard(book?: Book) {

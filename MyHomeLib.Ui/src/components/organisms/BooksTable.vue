@@ -8,6 +8,7 @@ import TablePagination from "../molecules/TablePagination.vue"
 
 const props = defineProps<{
     shelf?: Shelf
+    excludeMode?: boolean
     order?: string
     books: any[]
     downloadingById: Record<string, boolean>
@@ -57,7 +58,9 @@ function summary(uid: string) {
 function facet(field: BookFilter["field"], value: string) {
     return {
         href: "?" + new URLSearchParams({ [field]: value }),
-        title: t("search.addFilter") + (props.shelf?.profile?.index.ready ? `\n${t("search.excludeFilter")}` : ""),
+        title: props.excludeMode
+            ? tr("Исключить из выдачи", "Exclude from results")
+            : t("search.addFilter") + (props.shelf?.profile?.index.ready ? `\n${t("search.excludeFilter")}` : ""),
         onClick(event: MouseEvent) {
             if (
                 event.button !== 0 ||
@@ -67,11 +70,8 @@ function facet(field: BookFilter["field"], value: string) {
             )
                 return
             event.preventDefault()
-            emit(
-                "browse",
-                event.altKey ? { field, value, exclude: true } : { field, value },
-                event.shiftKey || event.altKey,
-            )
+            const exclude = event.altKey || (!!props.excludeMode && !event.shiftKey)
+            emit("browse", exclude ? { field, value, exclude: true } : { field, value }, event.shiftKey || exclude)
         },
     }
 }
@@ -79,7 +79,7 @@ function facet(field: BookFilter["field"], value: string) {
 
 <template>
     <section
-        :class="{ covers: shelf?.grid }"
+        :class="{ covers: shelf?.grid, excluding: excludeMode }"
         data-test="books-table-root"
     >
         <div
@@ -288,6 +288,12 @@ function facet(field: BookFilter["field"], value: string) {
 </template>
 
 <style scoped>
+.excluding .facet::before {
+    content: "− ";
+    color: var(--color-error);
+    font-weight: bold;
+}
+
 .covers table {
     display: block;
 }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { type Catalog, type Shelf, tr, useLuckyBook } from "../../composables/useShelf"
+import { authorLink, type Catalog, type Shelf, tr, useLuckyBook } from "../../composables/useShelf"
 import { useI18nState } from "../../services/i18n"
 import LibraryLogo from "../molecules/LibraryLogo.vue"
 import ShelfPreview from "./ShelfPreview.vue"
@@ -131,6 +131,76 @@ const { term, message, busy, lucky } = useLuckyBook(shelf)
                 :shelf="shelf"
                 :title="tr('Хочу почитать', 'Want to read')"
             />
+            <section
+                class="card bg-base-100 border-base-300 min-w-0 border p-5 shadow-sm lg:col-span-3"
+                data-test="home-favorite-authors"
+            >
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h2 class="flex items-center gap-2 font-semibold">
+                        <span
+                            aria-hidden="true"
+                            class="grid size-9 place-items-center rounded-xl bg-amber-500/10 text-xl text-amber-500"
+                            >★</span
+                        >
+                        {{ tr("Любимые авторы", "Favorite authors") }}
+                        <span
+                            v-if="shelf.profile.id"
+                            class="text-base-content/60 text-sm"
+                            >{{ shelf.favoriteAuthors.length }}</span
+                        >
+                    </h2>
+                    <button
+                        class="btn btn-ghost btn-sm"
+                        @click="shelf.showAccount()"
+                    >
+                        {{
+                            !shelf.profile.id
+                                ? tr("Войти", "Sign in")
+                                : shelf.favoriteAuthors.length
+                                  ? tr("Управлять", "Manage")
+                                  : tr("Добавить автора", "Add author")
+                        }}
+                    </button>
+                </div>
+                <ul
+                    v-if="shelf.favoriteAuthors.length"
+                    class="mt-4 grid max-h-64 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3"
+                >
+                    <li
+                        v-for="name in shelf.favoriteAuthors"
+                        :key="name"
+                        class="min-w-0"
+                    >
+                        <a
+                            class="bg-base-200 hover:bg-base-300 hover:text-primary flex h-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium"
+                            :href="authorLink(name)"
+                        >
+                            <span
+                                aria-hidden="true"
+                                class="grid size-8 shrink-0 place-items-center rounded-full bg-amber-500/15 font-semibold"
+                                >{{ name[0]?.toUpperCase() }}</span
+                            >
+                            <span class="min-w-0 wrap-anywhere">{{ name }}</span>
+                            <span
+                                aria-hidden="true"
+                                class="ml-auto"
+                                >→</span
+                            >
+                        </a>
+                    </li>
+                </ul>
+                <p
+                    v-else
+                    class="text-base-content/70 mt-3 text-sm"
+                >
+                    {{
+                        tr(
+                            "Отметьте авторов звёздочкой в профиле или карточке книги.",
+                            "Star authors in your profile or on a book card.",
+                        )
+                    }}
+                </p>
+            </section>
         </div>
         <p
             v-else

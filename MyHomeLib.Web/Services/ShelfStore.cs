@@ -21,7 +21,6 @@ public sealed class ShelfStore
                 status TEXT DEFAULT '', stars INTEGER DEFAULT 0, shelves TEXT DEFAULT '[]', downloaded INTEGER DEFAULT 0,
                 PRIMARY KEY(owner,uid));
             CREATE TABLE IF NOT EXISTS follows(owner TEXT, author TEXT, since INTEGER, PRIMARY KEY(owner,author));
-            CREATE TABLE IF NOT EXISTS favorite_authors(owner TEXT PRIMARY KEY, author TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS presets(owner TEXT, name TEXT, query TEXT, PRIMARY KEY(owner,name));
             CREATE TABLE IF NOT EXISTS sources(archive TEXT PRIMARY KEY, stamp TEXT);
             CREATE TABLE IF NOT EXISTS books(uid TEXT PRIMARY KEY, archive TEXT, file TEXT, title TEXT,
@@ -34,6 +33,27 @@ public sealed class ShelfStore
                 translator TEXT, year TEXT, isbn TEXT, failed INTEGER);
             """);
         create.ExecuteNonQuery();
+
+        // The original table allowed only one author per owner.
+        using var tx = db.BeginTransaction();
+        using var schema = db.Sql("SELECT pk FROM pragma_table_info('favorite_authors') WHERE name='author'");
+        schema.Transaction = tx;
+        bool singleAuthor = schema.ExecuteScalar() is 0L;
+        using var authors = db.Sql("""
+            CREATE TABLE IF NOT EXISTS favorite_authors(
+                owner TEXT NOT NULL, author TEXT NOT NULL, PRIMARY KEY(owner,author));
+            """);
+        authors.Transaction = tx;
+        if (singleAuthor)
+        {
+            authors.CommandText = "ALTER TABLE favorite_authors RENAME TO single_favorite_authors;"
+                + authors.CommandText + """
+                INSERT INTO favorite_authors(owner,author) SELECT owner,author FROM single_favorite_authors;
+                DROP TABLE single_favorite_authors;
+                """;
+        }
+        authors.ExecuteNonQuery();
+        tx.Commit();
     }
 
     public SqliteConnection Open()

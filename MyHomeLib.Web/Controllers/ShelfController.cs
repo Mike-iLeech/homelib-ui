@@ -33,7 +33,8 @@ public partial class ShelfController(ShelfStore store, LibrarySearchService sear
         using var marks = db.Sql("""
             SELECT uid,favorite,status,stars,shelves,downloaded FROM marks WHERE owner=@p0 ORDER BY downloaded DESC
             """, Owner);
-        using var favoriteAuthor = db.Sql("SELECT author FROM favorite_authors WHERE owner=@p0", Owner);
+        using var authors = db.Sql("SELECT author FROM favorite_authors WHERE owner=@p0 ORDER BY rowid DESC", Owner);
+        var favoriteAuthors = authors.Rows(r => r.GetString(0));
         // Keep marks for withdrawn archives, but count only books that can be opened.
         using var counts = db.Sql("""
             SELECT count(*) FILTER (WHERE status='reading'), count(*) FILTER (WHERE status='want'),
@@ -46,7 +47,8 @@ public partial class ShelfController(ShelfStore store, LibrarySearchService sear
         return Ok(new
         {
             index, name, id = Owner,
-            favoriteAuthor = favoriteAuthor.ExecuteScalar() as string,
+            favoriteAuthors,
+            favoriteAuthor = favoriteAuthors.FirstOrDefault(), // Older tabs display the most recent choice.
             counts = store.Ready ? counts.Rows(r => new
             {
                 reading = r.GetInt64(0), want = r.GetInt64(1), read = r.GetInt64(2),
@@ -136,7 +138,7 @@ public partial class ShelfController(ShelfStore store, LibrarySearchService sear
         using var db = store.Open();
         using var cmd = db.Sql(body.Remove
             ? "DELETE FROM favorite_authors WHERE owner=@p0 AND author=@p1"
-            : "INSERT INTO favorite_authors(owner,author) VALUES(@p0,@p1) ON CONFLICT(owner) DO UPDATE SET author=excluded.author",
+            : "INSERT INTO favorite_authors(owner,author) VALUES(@p0,@p1) ON CONFLICT(owner,author) DO NOTHING",
             Owner, body.Name);
         cmd.ExecuteNonQuery();
         return NoContent();

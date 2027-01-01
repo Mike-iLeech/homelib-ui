@@ -111,16 +111,16 @@ onMounted(async () => {
                         </button>
                         <button
                             v-if="shelf.profile?.id"
-                            :aria-pressed="shelf.profile.favoriteAuthor === name"
+                            :aria-pressed="shelf.favoriteAuthors.includes(name)"
                             class="btn btn-xs"
-                            :class="{ 'border-amber-500/50 bg-amber-400/20': shelf.profile.favoriteAuthor === name }"
+                            :class="{ 'border-amber-500/50 bg-amber-400/20': shelf.favoriteAuthors.includes(name) }"
                             :disabled="shelf.busy"
-                            @click="shelf.setFavoriteAuthor(name, shelf.profile.favoriteAuthor === name)"
+                            @click="shelf.setFavoriteAuthor(name, shelf.favoriteAuthors.includes(name))"
                         >
                             {{
-                                shelf.profile.favoriteAuthor === name
+                                shelf.favoriteAuthors.includes(name)
                                     ? tr("★ Любимый автор", "★ Favorite author")
-                                    : tr("☆ Сделать любимым", "☆ Set as favorite")
+                                    : tr("☆ В любимые", "☆ Add to favorites")
                             }}
                         </button>
                     </div>

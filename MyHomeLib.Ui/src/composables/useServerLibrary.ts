@@ -63,6 +63,8 @@ export function useServerLibrary(home = false) {
     const page = ref<Page | null>(null)
     const searchTerm = ref("")
     const exact = ref<BookFilter[]>([])
+    const excludeMode = ref(false)
+    const hasExcludedGenres = computed(() => exact.value.some((f) => f.field === "genre" && f.exclude))
     const extra = ref<Record<string, string>>({})
     const owner = ref("")
     const selectedGenres = ref<string[]>([])
@@ -145,6 +147,7 @@ export function useServerLibrary(home = false) {
     const navigation = home || typeof window === "undefined" ? null : useCatalogHistory(view(1), restore)
 
     function restore(saved: CatalogView) {
+        excludeMode.value = false
         editing = false
         restoringForm = true
         extra.value = { ...saved.extra }
@@ -261,9 +264,13 @@ export function useServerLibrary(home = false) {
         cancel()
         isLoading.value = true
         const typing = next[0] !== prev[0] && next[0] !== ""
-        if (typing && languageToken.test(next[0]) && exact.value.some((f) => f.field === "lang" && !f.exclude)) {
-            exact.value = exact.value.filter((f) => f.field !== "lang" || f.exclude)
-            return
+        const lang = typing && splitSearchTerm(next[0]).lang
+        if (lang) {
+            const keep = exact.value.filter((f) => f.field !== "lang" || (f.exclude && f.value.toLowerCase() !== lang))
+            if (keep.length !== exact.value.length) {
+                exact.value = keep
+                return
+            }
         }
         function search() {
             navigation?.visit(view(1), typing && editing)
@@ -282,7 +289,9 @@ export function useServerLibrary(home = false) {
     function toggleGenreFilter(code: string) {
         const selected = selectedGenres.value
         if (!selected.includes(code))
-            exact.value = exact.value.filter((f) => !(f.exclude && f.field === "genre" && f.value === code))
+            exact.value = exact.value.filter(
+                (f) => !(f.exclude && f.field === "genre" && f.value.toLowerCase() === code.toLowerCase()),
+            )
         selectedGenres.value = selected.includes(code) ? selected.filter((g) => g !== code) : [...selected, code]
     }
 
@@ -292,6 +301,7 @@ export function useServerLibrary(home = false) {
 
     function browse(filter?: BookFilter, additive = false) {
         if (!additive) {
+            excludeMode.value = false
             searchTerm.value = ""
             clearYearFilter()
             selectedGenres.value = []
@@ -300,13 +310,18 @@ export function useServerLibrary(home = false) {
         }
         if (!filter) return true
         const { field, value } = filter
-        const previous = activeFilters.value.find((f) => f.field === field && f.value === value)
+        const previous = activeFilters.value.find(
+            (f) => f.field === field && f.value.toLowerCase() === value.toLowerCase(),
+        )
         if (previous && !!previous.exclude === !!filter.exclude) return false
+        editing = false
         if (previous) removeFilter(previous)
+        if (field === "lang" && previous?.exclude && !filter.exclude)
+            searchTerm.value = splitSearchTerm(searchTerm.value).text
         if (filter.exclude) {
             if (field === "lang")
                 searchTerm.value = searchTerm.value
-                    .replace(languageToken, (s, c) => (c.toLowerCase() === value ? "" : s))
+                    .replace(languageToken, (s, c) => (c.toLowerCase() === value.toLowerCase() ? "" : s))
                     .trim()
             exact.value = [...exact.value, filter]
             return true
@@ -373,6 +388,8 @@ export function useServerLibrary(home = false) {
         },
         browse,
         activeFilters,
+        excludeMode,
+        hasExcludedGenres,
         removeFilter,
         genreLabel: label,
         filteredBooks,
@@ -383,6 +400,7 @@ export function useServerLibrary(home = false) {
         downloadingById,
         totalFilteredBooks: computed(() => page.value?.total ?? 0),
         clearGenreFilters: () => {
+            exact.value = exact.value.filter((f) => f.field !== "genre")
             selectedGenres.value = []
         },
         formatBookGenres: (book: Book) => book.genres.map(label).join(", ") || t("genres.noGenre"),

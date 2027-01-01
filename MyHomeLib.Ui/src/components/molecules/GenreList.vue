@@ -4,10 +4,13 @@ import { useI18nState } from "../../services/i18n"
 defineProps<{
     genres: Array<{ genre: string; label: string; count: number }>
     selectedGenres: string[]
+    canExclude?: boolean
+    hasExcludedGenres?: boolean
 }>()
 
 defineEmits<{
     (e: "toggle", genre: string): void
+    (e: "exclude", genre: string): void
     (e: "clear"): void
 }>()
 
@@ -29,7 +32,7 @@ const { t } = useI18nState()
             <button
                 class="btn btn-outline btn-primary btn-xs"
                 data-test="genre-list-reset-btn"
-                :disabled="!selectedGenres.length"
+                :disabled="!selectedGenres.length && !hasExcludedGenres"
                 @click="$emit('clear')"
             >
                 {{ t("genres.reset") }}
@@ -59,7 +62,12 @@ const { t } = useI18nState()
                     data-test="genre-list-item"
                 >
                     <div
-                        class="grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 text-sm"
+                        class="grid cursor-pointer items-center gap-2 text-sm"
+                        :class="
+                            canExclude
+                                ? 'grid-cols-[auto_minmax(0,1fr)_auto_auto]'
+                                : 'grid-cols-[auto_minmax(0,1fr)_auto]'
+                        "
                         data-test="genre-list-item-toggle"
                         @click="$emit('toggle', item.genre)"
                     >
@@ -76,6 +84,17 @@ const { t } = useI18nState()
                             >{{ item.label || item.genre }}</span
                         >
                         <span class="text-base-content/70 tabular-nums">{{ item.count }}</span>
+                        <button
+                            v-if="canExclude"
+                            :aria-label="t('search.exclude') + ' · ' + (item.label || item.genre)"
+                            class="btn btn-xs btn-square border-error/30 hover:bg-error/15 text-base"
+                            data-test="exclude-genre"
+                            :title="t('search.exclude')"
+                            type="button"
+                            @click.stop="$emit('exclude', item.genre)"
+                        >
+                            −
+                        </button>
                     </div>
                 </li>
             </ul>

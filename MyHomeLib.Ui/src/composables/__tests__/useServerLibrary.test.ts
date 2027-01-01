@@ -370,6 +370,54 @@ it("adds exact filters and genres without losing the query or years, then remove
     expect(state.selectedYearFrom.value).toBeNull()
 })
 
+it("inverts a selected filter, preserves other exclusions and resets genres independently", async () => {
+    request
+        .mockResolvedValueOnce(Response.json({ ready: true }))
+        .mockImplementation(() => Promise.resolve(Response.json(page)))
+    await state.bootstrap()
+    state.searchTerm.value = "Мир lang:ru"
+    state.selectedYearFrom.value = 2008
+    state.update({ order: "title" })
+    state.excludeMode.value = true
+    state.toggleGenreFilter("sf")
+    for (const [field, value] of [
+        ["genre", "SF"],
+        ["genre", "humor"],
+        ["author", "А. Первый"],
+        ["author", "Б. Второй"],
+        ["series", "Мир"],
+        ["lang", "ru"],
+    ] as const)
+        state.browse({ field, value, exclude: true }, true)
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(220)
+    const result = new URL(request.mock.calls.at(-1)![0], "http://localhost")
+    expect(result.pathname).toBe("/api/shelf/search")
+    expect(result.searchParams.getAll("notGenre")).toEqual(["SF", "humor"])
+    expect(result.searchParams.getAll("notAuthor")).toEqual(["А. Первый", "Б. Второй"])
+    expect(Object.fromEntries(result.searchParams)).toMatchObject({
+        q: "Мир",
+        yearFrom: "2008",
+        order: "title",
+        notSeries: "Мир",
+        notLang: "ru",
+    })
+    expect(result.searchParams.has("lang")).toBe(false)
+    expect(result.searchParams.has("genre")).toBe(false)
+    expect(state.hasExcludedGenres.value).toBe(true)
+    state.browse({ field: "genre", value: "sf" }, true)
+    expect(state.selectedGenres.value).toEqual(["sf"])
+    state.clearGenreFilters()
+    expect(state.activeFilters.value.some((f) => f.field === "genre")).toBe(false)
+    expect(state.activeFilters.value).toHaveLength(4)
+    state.searchTerm.value = "Мир lang:RU"
+    await nextTick()
+    expect(state.query()).not.toContain("notLang")
+    state.resetFilters()
+    expect(state.excludeMode.value).toBe(false)
+    expect(state.query()).toBe("order=title")
+})
+
 it("round-trips an ordered multi-filter link including exclusions and Unicode", async () => {
     request
         .mockResolvedValueOnce(Response.json({ ready: true }))
