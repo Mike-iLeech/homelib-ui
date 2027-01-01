@@ -141,13 +141,17 @@ public partial class LibraryIndexerService(
         // library with nothing in it while cheerfully reporting a full count. Ask the index.
         var documentsHeld = await meili.CountDocumentsAsync(meili.IndexUid, ct);
 
-        var recordLooksTrustworthy = stored is not null
+        // A filtered library cannot inherit books extracted from ZIPs without an INPX row.
+        var compatible = stored?.IncludeDeleted is bool previousMode
+            ? previousMode == _config.IncludeDeleted
+            : !monitor || _config.IncludeDeleted;
+        var recordLooksTrustworthy = compatible && stored is not null
             && stored.SchemaVersion == DocumentSchemaVersion
             && documentsHeld >= stored.Total;
 
         // Serve the last good local index immediately, even if the share is still mounting.
         // Only the monitor should apply changes from files that might still be copying.
-        if (monitor && _config.IncludeDeleted && !_config.ForceReindex && recordLooksTrustworthy && stored is { Total: > 0 })
+        if (monitor && !_config.ForceReindex && recordLooksTrustworthy && stored is { Total: > 0 })
         {
             await meili.ApplySettingsAsync(meili.IndexUid, BookIndexSettings, ct);
             state.Ready(stored.Total, stored.CollectionTitle, stored.CollectionVersion,
@@ -199,8 +203,7 @@ public partial class LibraryIndexerService(
                     // built earlier it is still perfectly good, and refusing to serve it would
                     // turn a transient download problem into an outage. Serve what we have and
                     // say so; the next restart will try the collection again.
-                    if (stored is { Total: > 0 } && stored.SchemaVersion == DocumentSchemaVersion
-                        && documentsHeld >= stored.Total)
+                    if (recordLooksTrustworthy && stored is { Total: > 0 })
                     {
                         logger.LogError(ex,
                             "[Index] collection index unavailable after {Attempts} attempts — serving the " +
@@ -310,6 +313,7 @@ public partial class LibraryIndexerService(
         await meili.SaveIndexStateAsync(new IndexStateDocument
         {
             Signature = signature,
+            IncludeDeleted = _config.IncludeDeleted,
             Total = total,
             CollectionTitle = collectionTitle,
             CollectionVersion = metadata.Version,

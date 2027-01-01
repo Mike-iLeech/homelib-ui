@@ -38,11 +38,13 @@ def wait_for(check):
     raise AssertionError("Timed out waiting for " + str(check))
 
 
-def write_inpx(path, titles, deleted=()):
+def write_inpx(path, titles, deleted=(), extra=False):
     with ZipFile(path, "w") as z:
         for i, title in enumerate(titles, 1):
             row = "\x04".join(["Test,Author", "sf", title, "", "", str(i), "100",
                                str(i), "1" if i in deleted else "0", "fb2", "2026-01-01", "en"])
+            if extra and i == 3:
+                row += "\n" + row.replace(title, "CatalogExtra").replace("\x043\x04", "\x044\x04")
             z.writestr(f"{i}.inp", row)
 
 
@@ -78,8 +80,7 @@ def verify(root, url):
     time.sleep(3)
     assert status()["ready"] and len(search()) == 2
     write_inpx(inpx, ["Original", "Official", "Third"])
-    time.sleep(3)
-    assert len(search()) == 2
+    wait_for(lambda: sorted(b["title"] for b in search()) == ["Official", "Original"])
     with ZipFile(root / "3.zip", "w") as z:
         z.writestr("3.fb2", data)
         z.writestr("4.fb2", data.replace(b"Standalone", b"Extra"))
@@ -89,6 +90,14 @@ def verify(root, url):
     before = status()["indexedAt"]
     time.sleep(3)
     assert status()["indexedAt"] == before
+    write_inpx(inpx, ["Original", "Official", "Third"], extra=True)
+    wait_for(lambda: any(b["title"] == "CatalogExtra" for b in search()))
+    write_inpx(inpx, ["Original", "Official", "Updated"])
+    wait_for(lambda: any(b["title"] == "Updated" for b in search()))
+    assert any(b["title"] == "CatalogExtra" for b in search())
+    with ZipFile(root / "5.zip", "w") as z:
+        z.writestr("5.fb2", data)
+    wait_for(lambda: status()["totalBooks"] == 5)
     print("PASS partial ZIP, ZIP-only, broken INPX, partial INPX before ZIP, stable UID, idle scan")
 
 
@@ -97,6 +106,8 @@ def verify_withdrawals(root, url):
         with urllib.request.urlopen(url + "/api/search?catalog=true", timeout=3) as response:
             return sorted(b["title"] for b in json.load(response)["books"])
 
+    wait_for(lambda: books() == ["Official", "Original", "Updated"])
+    write_inpx(root / "library.inpx", ["Original", "Official", "Third", "Missing"])
     wait_for(lambda: books() == ["Official", "Original", "Third"])
     write_inpx(root / "library.inpx", ["Original", "Official"], deleted=[2])
     wait_for(lambda: books() == ["Original", "Third"])
@@ -116,11 +127,11 @@ if __name__ == "__main__":
         with ZipFile(root / "1.zip", "w") as z:
             z.writestr("1.fb2", "fixture")
         url = "http://" + docker("port", engine, "8080/tcp")
-        for check, index, deleted in [(verify, "books", "true"), (verify_withdrawals, "filtered", "false")]:
+        for check, deleted in [(verify, "true"), (verify_withdrawals, "false")]:
             with container("--network", "container:" + engine, "-v", folder + ":/library:ro",
                            "-e", "Library__InpxPath=/library/library.inpx",
                            "-e", "Library__ArchiveDirectory=/library", "-e", "Library__LocalScanSeconds=1",
-                           "-e", "Library__IncludeDeleted=" + deleted, "-e", "Meili__IndexUid=" + index,
+                           "-e", "Library__IncludeDeleted=" + deleted,
                            "-e", "Meili__Url=http://127.0.0.1:7700", sys.argv[1]) as app:
                 try:
                     check(root, url)

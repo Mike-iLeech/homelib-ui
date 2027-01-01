@@ -103,6 +103,7 @@ public class IndexStateDocument
     /// startup re-index just those instead of rebuilding 586k documents.
     /// </summary>
     [JsonPropertyName("archives")] public Dictionary<string, string> Archives { get; set; } = [];
+    [JsonPropertyName("includeDeleted")] public bool? IncludeDeleted { get; set; }
 
     /// <summary>
     /// Shape of the indexed documents. Content fingerprints cannot see a schema change —
