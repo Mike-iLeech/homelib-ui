@@ -167,7 +167,12 @@ def verify_upgrade(root, url):
     with launch("0"):
         wait_for(lambda: books() == 4)
     with launch("1"):
-        wait_for(lambda: books() >= 4)
+        # Search is ready before the legacy ZIP baseline is saved.
+        def migrated():
+            state = docker("exec", engine, "curl", "-fsS",
+                           "http://127.0.0.1:7700/indexes/legacyFalse_meta/documents/state")
+            return "1.zip" in (json.loads(state).get("localZips") or {})
+        wait_for(migrated)
         with ZipFile(root / "4.zip", "w") as z:
             z.writestr("4.fb2", "fixture")
             z.writestr("44.fb2", "<FictionBook><description><title-info><book-title>LegacyBonus</book-title>"
@@ -195,6 +200,48 @@ def verify_upgrade(root, url):
         (root / "4.part").rename(root / "4.zip")
         wait_for(lambda: books() == 4)
     print("PASS removal and restoration after filtered INPX-only migration")
+
+
+def verify_interrupted_start(folder, engine, url, image):
+    root = Path(folder) / "cold"
+    root.mkdir()
+    titles = ["First", "Second"]
+    write_inpx(root / "library.inpx", titles)
+    with ZipFile(root / "1.zip", "w") as z:
+        for i in range(80):
+            z.writestr(f"{i}.fb2", "<FictionBook><description><title-info><book-title>Cold</book-title>"
+                                   "</title-info></description></FictionBook>")
+    with ZipFile(root / "2.zip", "w") as z:
+        z.writestr("2.fb2", "fixture")
+
+    def launch(filtered=False):
+        return container("--network", "container:" + engine, "-v", str(root) + ":/library:ro",
+                         "-e", "Library__InpxPath=/library/library.inpx", "-e", "Library__IndexBatchSize=1",
+                         "-e", "Library__ArchiveDirectory=/library", "-e", "Library__LocalScanSeconds=1",
+                         "-e", "Library__RemoveMissingArchives=true", "-e", "Library__IncludeDeleted=" + str(not filtered),
+                         "-e", "Meili__IndexUid=cold", "-e", "Meili__Url=http://127.0.0.1:7700", image)
+
+    def ready(total):
+        with urllib.request.urlopen(url + "/api/status", timeout=3) as response:
+            status = json.load(response)
+            return status["ready"] and status["totalBooks"] == total
+
+    with launch():
+        def partial():
+            stats = docker("exec", engine, "curl", "-sS", "http://127.0.0.1:7700/indexes/cold/stats")
+            return 0 < json.loads(stats).get("numberOfDocuments", 0) < 80
+        wait_for(partial)
+    (root / "1.zip").rename(root / "1.part")
+    with launch():
+        wait_for(lambda: ready(1))
+    write_inpx(root / "library.inpx", titles, deleted=[1, 2])
+    with ZipFile(root / "1.zip", "w") as z:
+        z.writestr("1.fb2", "fixture")
+    with launch(filtered=True):
+        wait_for(lambda: ready(0))
+        write_inpx(root / "library.inpx", titles)
+        wait_for(lambda: ready(2))
+    print("PASS interrupted first import and mode change with explicit withdrawals")
 
 
 def verify_removals(folder, engine, url, image):
@@ -382,5 +429,6 @@ if __name__ == "__main__":
                     print(docker("logs", "--tail", "30", app))
                     raise
         verify_upgrade(root, url)
+        verify_interrupted_start(folder, engine, url, sys.argv[1])
         verify_removals(folder, engine, url, sys.argv[1])
     print("PASS unchanged container IDs and PIDs")

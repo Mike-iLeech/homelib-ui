@@ -277,7 +277,7 @@ public partial class LibraryIndexerService(
             if (documentsHeld > 0 && (stable.Count == 0 || stable.Count + 1 != initialFiles.Count ||
                 stable.Count + 1 != second.Count))
                 throw new IOException("Local archive directory incomplete. Keeping the existing index.");
-            if (documentsHeld > 0 && stored?.LocalZips is { Count: > 0 } known &&
+            if (documentsHeld > 0 && stored is { Total: > 0, LocalZips: { Count: > 0 } known } &&
                 !await ConfirmRebuildSourceAsync(known, stable, initialFiles[""], ct))
             {
                 if (state.IsReady)
@@ -315,7 +315,10 @@ public partial class LibraryIndexerService(
                         await writer.PublishLocalAsync(next, ct);
                     }
                     var current = LocalFiles();
-                    if (next.Total == 0 || current.Count != initialFiles.Count || current.GetValueOrDefault("") != initialFiles[""] ||
+                    // A nonempty INPX with only explicit withdrawals legitimately filters to zero.
+                    var allWithdrawn = !_config.IncludeDeleted && fingerprint.BookCount == 0 &&
+                        InpxSignature.Compute(new MemoryStream(inpx), includeDeleted: true).Archives.Keys.All(stable.ContainsKey);
+                    if ((next.Total == 0 && !allWithdrawn) || current.Count != initialFiles.Count || current.GetValueOrDefault("") != initialFiles[""] ||
                         stable.Any(p => current.GetValueOrDefault(p.Key) != p.Value))
                         throw new IOException("Local library changed or empty. Keeping the existing index.");
                 }, ct);

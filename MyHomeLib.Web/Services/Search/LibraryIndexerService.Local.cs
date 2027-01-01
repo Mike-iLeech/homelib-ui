@@ -190,7 +190,7 @@ public partial class LibraryIndexerService
         using var zip = ZipFile.OpenRead(file.FullName);
         if (zip.Entries.Count == 0) throw new InvalidDataException($"Empty archive: {name}");
         // A ZIP can disappear after the first batch. Keep it eligible for cleanup and retry.
-        if (_config.RemoveMissingArchives && (stored.LocalZips ??= []).TryAdd(name, "importing"))
+        if (_config.RemoveMissingArchives && (stored.LocalZips ??= []).TryAdd(name, "importing") && state.IsReady)
             await meili.SaveIndexStateAsync(stored, ct);
         var preserveExisting = stored.Archives.ContainsKey(name);
         // A release can advertise some entries before their files arrive. Publish the rest.
