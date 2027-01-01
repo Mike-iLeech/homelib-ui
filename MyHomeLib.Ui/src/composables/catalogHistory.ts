@@ -5,7 +5,8 @@ import type { BookFilter } from "./useServerLibrary"
 export type CatalogView = {
     page: number
     term: string
-    exact: BookFilter | null
+    // Older history entries hold a single filter or null.
+    exact: BookFilter[] | BookFilter | null
     genres: string[]
     from: number | null
     to: number | null
@@ -31,7 +32,7 @@ function linkedView(initial: CatalogView): CatalogView | undefined {
     for (const field of ["author", "series", "genre", "lang"] as const) {
         const value = params.get(field)
         if (!value?.trim()) continue
-        return field === "genre" ? { ...initial, genres: [value] } : { ...initial, exact: { field, value } }
+        return field === "genre" ? { ...initial, genres: [value] } : { ...initial, exact: [{ field, value }] }
     }
 }
 

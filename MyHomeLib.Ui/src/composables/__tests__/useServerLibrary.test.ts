@@ -51,7 +51,7 @@ it.each([
     expect(Object.fromEntries(params)).toEqual({ catalog: "true", page: "1", [field]: value })
     expect(state.activeFilters.value).toEqual([{ field, value }])
     expect(history.replaceState.mock.calls[0][0].catalog.view).toMatchObject({
-        exact: field === "genre" ? null : { field, value },
+        exact: field === "genre" ? [] : [{ field, value }],
         genres: field === "genre" ? [value] : [],
     })
     expect(history.pushState).not.toHaveBeenCalled()
@@ -229,19 +229,73 @@ it.each([
     expect(params()).toEqual({ catalog: "true", page: "1" })
 })
 
+it("adds exact filters and genres without losing the query or years, then removes only the chosen chip", async () => {
+    request
+        .mockResolvedValueOnce(Response.json({ ready: true }))
+        .mockImplementation(() => Promise.resolve(Response.json(page)))
+    await state.bootstrap()
+    state.searchTerm.value = "Мир"
+    state.selectedYearFrom.value = 2008
+    state.selectedYearTo.value = 2025
+    state.toggleGenreFilter("sf")
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(220)
+    request.mockResolvedValueOnce(Response.json({ ...page, page: 2 }))
+    await state.nextPage()
+    const params = () => new URL(request.mock.calls.at(-1)![0], "http://localhost").searchParams
+    const filters = [
+        { field: "series", value: "Мир & космос" },
+        { field: "author", value: "А. Первый" },
+        { field: "author", value: "Б. Второй" },
+        { field: "lang", value: "ru" },
+        { field: "genre", value: "history" },
+    ] as const
+    for (const filter of filters) {
+        expect(state.browse(filter, true)).toBe(true)
+        await nextTick()
+        await vi.advanceTimersByTimeAsync(0)
+        expect(state.browse(filter, true)).toBe(false)
+    }
+    expect(params().getAll("author")).toEqual(["А. Первый", "Б. Второй"])
+    expect(params().getAll("genre")).toEqual(["sf", "history"])
+    expect(Object.fromEntries(params())).toMatchObject({
+        page: "1",
+        q: "Мир",
+        series: "Мир & космос",
+        lang: "ru",
+        yearFrom: "2008",
+        yearTo: "2025",
+    })
+    expect(state.activeFilters.value).toHaveLength(6)
+    state.removeFilter(filters[1])
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(0)
+    await state.nextPage()
+    expect(params().get("page")).toBe("2")
+    expect(params().getAll("author")).toEqual(["Б. Второй"])
+    expect(params().get("series")).toBe("Мир & космос")
+    state.browse(filters[0])
+    expect(state.activeFilters.value).toEqual([filters[0]])
+    expect(state.searchTerm.value).toBe("")
+    expect(state.selectedYearFrom.value).toBeNull()
+})
+
 it("replaces a clicked language when a language is typed explicitly", async () => {
     request
         .mockResolvedValueOnce(Response.json({ ready: true }))
         .mockImplementation(() => Promise.resolve(Response.json(page)))
     await state.bootstrap()
-    state.browse({ field: "lang", value: "ru" })
+    const author = { field: "author", value: "King" } as const
+    state.browse(author)
+    state.browse({ field: "lang", value: "ru" }, true)
     await nextTick()
     await vi.advanceTimersByTimeAsync(0)
     state.searchTerm.value = "It lang:en"
     await nextTick()
     await vi.advanceTimersByTimeAsync(220)
-    expect(request.mock.calls.at(-1)![0]).toBe("/api/search?catalog=true&page=1&lang=en&q=It")
-    expect(state.activeFilters.value).toEqual([])
+    expect(request.mock.calls.at(-1)![0]).toBe("/api/search?catalog=true&page=1&author=King&lang=en&q=It")
+    expect(state.browse({ field: "lang", value: "en" }, true)).toBe(false)
+    expect(state.activeFilters.value).toEqual([author])
     state.browse({ field: "series", value: "S" })
     state.resetAll()
     expect(state.activeFilters.value).toEqual([])

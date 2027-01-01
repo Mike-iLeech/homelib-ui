@@ -26,8 +26,8 @@ const server = "browse" in state ? state : null
 const { t } = useI18nState()
 const results = ref<HTMLElement>()
 
-async function browse(filter: BookFilter) {
-    server?.browse(filter)
+async function browse(filter: BookFilter, additive: boolean) {
+    if (!server?.browse(filter, additive)) return
     await nextTick()
     results.value?.focus({ preventScroll: true })
     results.value?.scrollIntoView({ block: "start" })

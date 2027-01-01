@@ -20,7 +20,7 @@ public class SearchController(LibrarySearchService search, IndexState state) : C
         [FromQuery] string? lang,
         [FromQuery] int? yearFrom,
         [FromQuery] int? yearTo,
-        [FromQuery] string? author,
+        [FromQuery(Name = "author")] string[]? authors,
         [FromQuery] string? series,
         [FromQuery] int page = 1,
         [FromQuery] int size = 30,
@@ -36,7 +36,7 @@ public class SearchController(LibrarySearchService search, IndexState state) : C
             Lang: lang,
             YearFrom: yearFrom,
             YearTo: yearTo,
-            Author: author,
+            Authors: authors,
             Series: series,
             SeriesOrder: !string.IsNullOrWhiteSpace(series) && string.IsNullOrWhiteSpace(q) && sort == null,
             Page: page,
@@ -97,7 +97,7 @@ public class SearchController(LibrarySearchService search, IndexState state) : C
         if (string.IsNullOrWhiteSpace(name)) return BadRequest("name is required.");
 
         var result = await search.SearchAsync(new BookQuery(
-            Series: name, Author: author, Page: page, PageSize: size, SeriesOrder: true), ct);
+            Series: name, Authors: author is null ? null : [author], Page: page, PageSize: size, SeriesOrder: true), ct);
 
         return Ok(new { series = name, books = result.Books, total = result.Total, totalPages = result.TotalPages });
     }

@@ -306,6 +306,7 @@ npm run dev
 
 - **Поиск** по названию, автору, серии — с допуском опечаток (Meilisearch). `ё` и `е` не различаются.
 - **Фильтры** — жанр, язык, автор, серия.
+- На основной странице нажмите на значение в таблице для новой выборки. **Shift + клик** добавляет фильтр к текущему поиску, средняя кнопка открывает отдельную вкладку. Для нескольких авторов показываются их совместные книги. Из выбранных жанров достаточно совпадения с одним. Чтобы снять фильтр, нажмите на него под строкой поиска.
 - **Год** — это год **поступления книги в коллекцию**, а не год издания: даты издания в INPX нет.
 
 Основная страница (`/`) проверяет `/api/status` и запрашивает по 30 книг через `/api/search?catalog=true`. Поиск и фильтрацию выполняет Meilisearch. Книги скачиваются по UID через `/download/{uid}`.
@@ -667,6 +668,7 @@ npm run dev
 
 - **Search** over title, author and series, with typo tolerance (Meilisearch). `ё` and `е` are treated as the same letter.
 - **Filters** — genre, language, author, series.
+- On the main page, click a value in the table to start a new search. **Shift + click** adds a filter to the current search. Middle-click opens a separate tab. Books must match every selected author and at least one of the selected genres. Click a filter below the search bar to remove it.
 - **Year** is the year a book **entered the collection**, not its publication year: the INPX carries no publication date.
 
 The hosted SPA (`/`) checks `/api/status` and requests 30 books per page from `/api/search?catalog=true`. Meilisearch handles search and filters. Downloads use `/download/{uid}`.

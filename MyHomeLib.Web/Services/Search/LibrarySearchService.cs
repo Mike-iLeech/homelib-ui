@@ -2,7 +2,7 @@ namespace MyHomeLib.Web.Services.Search;
 
 /// <param name="Q">Free text. Empty means "everything", ordered by the index default.</param>
 /// <param name="Genres">Genre codes; multiple codes are OR-ed.</param>
-/// <param name="Author">Exact author name, as produced by the indexer.</param>
+/// <param name="Authors">Exact author names. A book must credit every selected author.</param>
 /// <param name="Page">1-based.</param>
 public record BookQuery(
     string? Q = null,
@@ -10,7 +10,7 @@ public record BookQuery(
     string? Lang = null,
     int? YearFrom = null,
     int? YearTo = null,
-    string? Author = null,
+    IReadOnlyList<string>? Authors = null,
     string? Series = null,
     IReadOnlyList<string>? ExcludedGenres = null,
     int Page = 1,
@@ -209,7 +209,7 @@ public class LibrarySearchService(MeiliClient meili, IndexState state)
         CancellationToken ct = default, IReadOnlyList<string>? excludedGenres = null)
     {
         var result = await SearchAsync(new BookQuery(
-            Author: author,
+            Authors: [author],
             ExcludedGenres: excludedGenres,
             Page: page,
             PageSize: pageSize,
@@ -288,8 +288,9 @@ public class LibrarySearchService(MeiliClient meili, IndexState state)
         if (!string.IsNullOrWhiteSpace(query.Lang))
             filters.Add($"lang = {Quote(query.Lang)}");
 
-        if (!string.IsNullOrWhiteSpace(query.Author))
-            filters.Add($"authorList = {Quote(query.Author)}");
+        foreach (var author in query.Authors ?? [])
+            if (!string.IsNullOrWhiteSpace(author))
+                filters.Add($"authorList = {Quote(author)}");
 
         if (!string.IsNullOrWhiteSpace(query.Series))
             filters.Add($"series = {Quote(query.Series)}");

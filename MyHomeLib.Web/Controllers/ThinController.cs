@@ -325,7 +325,7 @@ public class ThinController(
 
         var result = await search.SearchAsync(new BookQuery(
             Series: name,
-            Author: string.IsNullOrWhiteSpace(author) ? null : author,
+            Authors: string.IsNullOrWhiteSpace(author) ? null : [author],
             ExcludedGenres: Blocked,
             Page: page,
             PageSize: PageSize,

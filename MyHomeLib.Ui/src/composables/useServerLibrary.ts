@@ -35,7 +35,7 @@ export function useServerLibrary() {
     const status = ref<Awaited<ReturnType<typeof apiClient.status>> | null>(null)
     const page = ref<Page | null>(null)
     const searchTerm = ref("")
-    const exact = ref<BookFilter | null>(null)
+    const exact = ref<BookFilter[]>([])
     const selectedGenres = ref<string[]>([])
     const selectedYearFrom = ref<number | null>(null)
     const selectedYearTo = ref<number | null>(null)
@@ -80,7 +80,7 @@ export function useServerLibrary() {
     )
     const label = (code: string) => (code === "__no_genre__" ? t("genres.noGenre") : (labels.value.get(code) ?? code))
     const activeFilters = computed(() => [
-        ...(exact.value ? [exact.value] : []),
+        ...exact.value,
         ...selectedGenres.value.map((value) => ({ field: "genre" as const, value })),
     ])
     const genreFacets = computed(() =>
@@ -99,7 +99,7 @@ export function useServerLibrary() {
         return {
             page: number,
             term: searchTerm.value,
-            exact: exact.value && { ...exact.value },
+            exact: exact.value.map((filter) => ({ ...filter })),
             genres: [...selectedGenres.value],
             from: selectedYearFrom.value,
             to: selectedYearTo.value,
@@ -117,7 +117,7 @@ export function useServerLibrary() {
         selectedGenres.value = [...saved.genres]
         selectedYearFrom.value = saved.from
         selectedYearTo.value = saved.to
-        exact.value = saved.exact
+        exact.value = Array.isArray(saved.exact) ? saved.exact : saved.exact ? [saved.exact] : []
         return load(saved.page, !isReady.value, true)
     }
 
@@ -140,7 +140,7 @@ export function useServerLibrary() {
             }
 
             const params = new URLSearchParams({ catalog: "true", page: String(number) })
-            if (exact.value) params.set(exact.value.field, exact.value.value)
+            for (const filter of exact.value) params.append(filter.field, filter.value)
             // Bare language codes can be title words, e.g. "It".
             const term = searchTerm.value
                 .replace(languageToken, (_, code: string) => {
@@ -207,8 +207,8 @@ export function useServerLibrary() {
         cancel()
         isLoading.value = true
         const typing = next[0] !== prev[0] && next[0] !== ""
-        if (typing && exact.value?.field === "lang" && languageToken.test(next[0])) {
-            exact.value = null
+        if (typing && languageToken.test(next[0]) && exact.value.some((f) => f.field === "lang")) {
+            exact.value = exact.value.filter((f) => f.field !== "lang")
             return
         }
         function search() {
@@ -234,16 +234,30 @@ export function useServerLibrary() {
         selectedYearFrom.value = selectedYearTo.value = null
     }
 
-    function browse(filter?: BookFilter) {
-        searchTerm.value = ""
-        clearYearFilter()
-        selectedGenres.value = filter?.field === "genre" ? [filter.value] : []
-        exact.value = filter && filter.field !== "genre" ? filter : null
+    function browse(filter?: BookFilter, additive = false) {
+        if (!additive) {
+            searchTerm.value = ""
+            clearYearFilter()
+            selectedGenres.value = []
+            exact.value = []
+        }
+        if (!filter) return true
+        const { field, value } = filter
+        if (activeFilters.value.some((f) => f.field === field && f.value === value)) return false
+        if (field === "lang" && languageToken.test(searchTerm.value)) return false
+        if (field === "genre") {
+            selectedGenres.value = [...selectedGenres.value, value]
+        } else {
+            // A book has one series and language, but may have several coauthors.
+            const keep = exact.value.filter((f) => field === "author" || f.field !== field)
+            exact.value = [...keep, filter]
+        }
+        return true
     }
 
     function removeFilter(filter: BookFilter) {
         if (filter.field === "genre") toggleGenreFilter(filter.value)
-        else exact.value = null
+        else exact.value = exact.value.filter((f) => f.field !== filter.field || f.value !== filter.value)
     }
 
     async function downloadBook(book: Book) {

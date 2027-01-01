@@ -18,18 +18,18 @@ const emit = defineEmits<{
     (e: "download", book: any): void
     (e: "next-page"): void
     (e: "previous-page"): void
-    (e: "browse", filter: BookFilter): void
+    (e: "browse", filter: BookFilter, additive: boolean): void
 }>()
 const { t } = useI18nState()
 
 function facet(field: BookFilter["field"], value: string) {
     return {
         href: "?" + new URLSearchParams({ [field]: value }),
+        title: t("search.addFilter"),
         onClick(event: MouseEvent) {
-            // Let the browser handle middle-click and modified clicks on the real link.
-            if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+            if (event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey) return
             event.preventDefault()
-            emit("browse", { field, value })
+            emit("browse", { field, value }, event.shiftKey)
         },
     }
 }
