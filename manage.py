@@ -241,7 +241,10 @@ def serve(config):
                 request = json.loads(self.rfile.readline(65536))
                 with lock:
                     info = current(load(config))
-                    if request and not state["busy"]:
+                    if request and state["busy"]:
+                        self.wfile.write(b'{"error":"busy"}\n')
+                        return
+                    if request:
                         if request["revision"] != info["revision"]:
                             self.wfile.write(b'{"error":"stale"}\n')
                             return

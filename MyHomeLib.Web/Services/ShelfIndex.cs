@@ -88,8 +88,13 @@ public sealed class ShelfIndex(ShelfStore store, IndexState state, MeiliClient m
                 if (page.Page >= page.TotalPages) break;
                 query.Page++;
             }
-            // A filtered INPX can explicitly withdraw the last entry in a still-present ZIP.
-            if (books.Count == 0 && sources.ContainsKey(archive) && !filtered) throw new IOException("Empty source.");
+            // A replacement catalog may reuse an archive name for non-book files (e.g. covers).
+            // Only guard against unexpected loss of books from the same unfiltered source.
+            if (books.Count == 0 && !store.Switching && !filtered && sources.ContainsKey(archive))
+            {
+                using var hadBooks = db.Sql("SELECT 1 FROM books WHERE archive=@p0 LIMIT 1", archive);
+                if (hadBooks.ExecuteScalar() != null) throw new IOException("Empty source.");
+            }
             Replace(db, archive, stamp, books, baseline, ct);
         }
         foreach (var archive in sources.Keys.Except(zips.Keys))

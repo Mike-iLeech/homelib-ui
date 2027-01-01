@@ -54,6 +54,9 @@ with tempfile.TemporaryDirectory() as folder:
     first, second = root / "Books $A", root / "Книги $B"
     library(first, "Original")
     library(second, "Replaced")
+    for folder in (first, second):
+        with ZipFile(folder / "covers.zip", "w") as archive:
+            archive.writestr("cover.jpg", b"cover")
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         address = "127.0.0.1:" + str(sock.getsockname()[1])
@@ -106,6 +109,7 @@ with tempfile.TemporaryDirectory() as folder:
         assert api("library")["error"] and title() == "Original" and project == manage.load(config)
         api("preset", dict(name="Test", query="lang=ru", remove=False), 204)
         assert api("library", change)["busy"] and title() == "Original"
+        assert api("library", dict(change, path=str(first)))["error"] == "busy"
         helpers.wait_for(lambda: not api("library")["busy"], attempts=300)
         state = api("library")
         assert not state["error"] and state["path"] == str(second), state

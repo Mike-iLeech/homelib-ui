@@ -63,6 +63,13 @@ async function sync(save = false) {
         }
         if (!response.ok) throw new Error()
         const info: Connection = await response.json()
+        if (info.error === "busy") {
+            error.value = tr(
+                "Уже выполняется другое переключение. Ваши изменения не приняты. Откройте профиль заново.",
+                "Another switch is in progress. Your changes were not applied. Reopen your profile.",
+            )
+            return
+        }
         if (info.error === "stale") {
             error.value = tr("Настройки изменились. Откройте профиль заново.", "Settings changed. Reopen your profile.")
             return
