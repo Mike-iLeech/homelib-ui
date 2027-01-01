@@ -35,7 +35,7 @@ public partial class LibraryIndexerService
             try
             {
                 var files = LocalFiles();
-                if (previous.Count == 0 && _config.IncludeDeleted)
+                if (previous.Count == 0 && (_config.IncludeDeleted || _config.RemoveMissingArchives))
                 {
                     // Legacy indexes knew only INPX rows. Record which named ZIPs actually
                     // exist at migration, without reading the whole collection over SMB.
@@ -94,7 +94,18 @@ public partial class LibraryIndexerService
         }
 
         // Without INPX rows we cannot tell whether a book has been withdrawn.
-        if (!_config.IncludeDeleted) return appliedInpx;
+        if (!_config.IncludeDeleted)
+        {
+            if (_config.RemoveMissingArchives)
+            {
+                var changed = false;
+                foreach (var (name, version) in stable)
+                    if (stored.Archives.ContainsKey(name))
+                        changed |= (stored.LocalZips ??= []).TryAdd(name, version);
+                if (changed) await meili.SaveIndexStateAsync(stored, ct);
+            }
+            return appliedInpx;
+        }
         stored.LocalZips ??= [];
         foreach (var (name, version) in stable)
         {
@@ -102,7 +113,7 @@ public partial class LibraryIndexerService
             if (stored.LocalZips.GetValueOrDefault(name) == version) continue;
             try
             {
-                await IndexZipAsync(name, version, null, stored.Archives.ContainsKey(name), ct);
+                await IndexZipAsync(name, version, null, stored, ct);
                 stored.LocalZips[name] = version;
                 await PublishLocalAsync(stored, ct);
             }
@@ -143,7 +154,7 @@ public partial class LibraryIndexerService
                 using (var source = entry.Open()) await source.CopyToAsync(buffer, ct);
                 var rows = InpReader.ReadBooks(buffer.ToArray(), name)
                     .Where(book => _config.IncludeDeleted || !book.Deleted).ToList();
-                var complete = await IndexZipAsync(name, version, rows, stored.Archives.ContainsKey(name), ct);
+                var complete = await IndexZipAsync(name, version, rows, stored, ct);
                 foreach (var batch in rows.Select(BookDocument.From).Chunk(_config.IndexBatchSize))
                     await FlushAsync(batch, ct);
                 stored.Archives[name] = complete ? signature.Archives[name] : "pending";
@@ -182,12 +193,16 @@ public partial class LibraryIndexerService
         await PublishLocalAsync(stored, ct);
     }
 
-    private async Task<bool> IndexZipAsync(string name, string stamp, List<BookItem>? rows, bool preserveExisting, CancellationToken ct)
+    private async Task<bool> IndexZipAsync(string name, string stamp, List<BookItem>? rows, IndexStateDocument stored, CancellationToken ct)
     {
         var file = new FileInfo(Path.Combine(_config.ArchiveDirectory!, name));
         if (file.LinkTarget is not null || Stamp(file) != stamp) throw new IOException("Linked or changing archive.");
         using var zip = ZipFile.OpenRead(file.FullName);
         if (zip.Entries.Count == 0) throw new InvalidDataException($"Empty archive: {name}");
+        // A ZIP can disappear after the first batch. Keep it eligible for cleanup and retry.
+        if (_config.RemoveMissingArchives && (stored.LocalZips ??= []).TryAdd(name, "importing"))
+            await meili.SaveIndexStateAsync(stored, ct);
+        var preserveExisting = stored.Archives.ContainsKey(name);
         // A release can advertise some entries before their files arrive. Publish the rest.
         var complete = rows == null || rows.RemoveAll(b => zip.GetEntry($"{b.File}.{b.Ext}") == null) == 0;
         if (!_config.IncludeDeleted) return complete;

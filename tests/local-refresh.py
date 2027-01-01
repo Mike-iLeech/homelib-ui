@@ -154,11 +154,14 @@ def verify_upgrade(root, url):
         with urllib.request.urlopen(url + "/api/search?catalog=true", timeout=3) as response:
             return json.load(response)["total"]
 
-    def launch(seconds):
+    def launch(seconds, filtered=False):
         return container("--network", "container:" + engine, "-v", str(root) + ":/library:ro",
                          "-e", "Library__InpxPath=/library/library.inpx",
                          "-e", "Library__ArchiveDirectory=/library", "-e", "Library__LocalScanSeconds=" + seconds,
-                         "-e", "Meili__IndexUid=legacy", "-e", "Meili__Url=http://127.0.0.1:7700", sys.argv[1])
+                         "-e", "Library__IncludeDeleted=" + str(not filtered),
+                         "-e", "Library__RemoveMissingArchives=" + str(filtered),
+                         "-e", "Meili__IndexUid=legacy" + str(filtered),
+                         "-e", "Meili__Url=http://127.0.0.1:7700", sys.argv[1])
 
     write_inpx(root / "library.inpx", ["Original", "Two", "Three", "Announced"])
     with launch("0"):
@@ -174,6 +177,16 @@ def verify_upgrade(root, url):
                 return json.load(response)["total"] == 1
         wait_for(found)
     print("PASS migration from INPX-only index")
+    with launch("0", filtered=True):
+        wait_for(lambda: books() == 4)
+    with launch("1", filtered=True):
+        wait_for(lambda: books() == 4)
+        time.sleep(2)
+        (root / "4.zip").rename(root / "4.part")
+        wait_for(lambda: books() == 3)
+        (root / "4.part").rename(root / "4.zip")
+        wait_for(lambda: books() == 4)
+    print("PASS removal and restoration after filtered INPX-only migration")
 
 
 def verify_removals(folder, engine, url, image):
@@ -201,10 +214,21 @@ def verify_removals(folder, engine, url, image):
                    "-e", "Library__InpxPath=/library/catalog/library.inpx",
                    "-e", "Library__ArchiveDirectory=/library/catalog", "-e", "Library__LocalScanSeconds=1",
                    "-e", "Library__RemoveMissingArchives=true", "-e", "Meili__IndexUid=removals",
+                   "-e", "Library__IndexBatchSize=1",
                    "-e", "Meili__Url=http://127.0.0.1:7700", image):
         wait_for(lambda: count() == 5)
         original = books()
         assert len(original) == 5
+
+        interrupted = root / "interrupted.zip"
+        with ZipFile(interrupted, "w") as z:
+            for i in range(60):
+                z.writestr(f"{i}.fb2", data)
+        wait_for(lambda: interrupted.name in books())
+        interrupted.rename(root / "interrupted.part")
+        wait_for(lambda: books() == original)
+        assert count() == 5
+        print("PASS cleanup of partially imported ZIP")
 
         # A failed enumeration, an empty mount, and a mount with only its INPX.
         offline = root.with_name("offline")

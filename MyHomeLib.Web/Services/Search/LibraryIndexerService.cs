@@ -296,7 +296,7 @@ public partial class LibraryIndexerService(
                     // An INPX can list forthcoming books in an otherwise readable ZIP.
                     // Only an unreadable archive is unsafe to publish.
                     if (writer._waitingForZip.Keys.Any(name => stable.ContainsKey(name) &&
-                        next.LocalZips?.ContainsKey(name) != true))
+                        next.LocalZips?.GetValueOrDefault(name) != stable[name]))
                         throw new IOException("Incomplete ZIP during rebuild. Keeping the existing index.");
                     if (_config.IncludeDeleted)
                     {
@@ -304,7 +304,7 @@ public partial class LibraryIndexerService(
                         foreach (var (name, version) in stable)
                         {
                             if (next.LocalZips.ContainsKey(name)) continue;
-                            await writer.IndexZipAsync(name, version, null, false, ct);
+                            await writer.IndexZipAsync(name, version, null, next, ct);
                             next.LocalZips[name] = version;
                         }
                         await writer.PublishLocalAsync(next, ct);
