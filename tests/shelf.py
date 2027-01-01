@@ -324,6 +324,24 @@ with TemporaryDirectory() as folder, container("-p", "127.0.0.1::8080", "-e", "M
         assert client.api("profile")["index"]["checked"] == 4
         assert client.api("search?q=zero&order=added")["total"] == 1
         assert client.api("search?days=7")["total"] == 0
+        second = Client()
+        second.login("user", False)
+        change = dict(password="test-only-long-password", newPassword="новый-пароль-читателя")
+        Client().api("password", change, 401)
+        client.api("password", change, 409, False)
+        client.api("password", dict(change, password="wrong-password"), 401)
+        client.api("password", dict(change, newPassword="short"), 400)
+        client.api("password", dict(change, newPassword=change["password"]), 400)
+        assert second.api("profile")["id"] == client.owner
+        client.api("password", change, 204)
+        assert client.api("profile")["id"] == client.owner
+        assert client.api("search?shelf=favorites")["total"] == 1
+        assert "id" not in second.api("profile")
+        second.api("password", change, 401)
+        second.api("login", dict(name="user", password=change["password"], register=False), 401)
+        second.api("login", dict(name="user", password=change["newPassword"], register=False), 204)
+        assert second.api("profile")["id"] == client.owner
+        print("PASS password change, current session renewal, other session revocation and new login")
     print("PASS persistence after container replacement")
 
     filtered = [s.replace("ScanSeconds=5", "ScanSeconds=1") for s in args[:-1]]

@@ -103,6 +103,11 @@ public partial class ShelfController(ShelfStore store, LibrarySearchService sear
             id = row.Id;
             stamp = row.Stamp;
         }
+        return await StartSession(id, stamp);
+    }
+
+    private async Task<IActionResult> StartSession(string id, string stamp)
+    {
         const string scheme = CookieAuthenticationDefaults.AuthenticationScheme;
         await HttpContext.SignInAsync(scheme, new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.NameIdentifier, id), new Claim("stamp", stamp)], scheme)), new AuthenticationProperties { IsPersistent = true });
