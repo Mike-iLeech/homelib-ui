@@ -55,7 +55,8 @@ def check():
     wait_for(lambda: a.api("profile")["index"]["checked"] == 4, attempts=140)
     result = a.api("search?order=-title&lang=ru")
     assert result["total"] == 3 and result["books"][0]["title"] == "Zero", result
-    assert a.api("search?unique=1&lang=ru")["total"] == 2
+    grouped = a.api("search?unique=1&lang=ru")
+    assert grouped["total"] == 2 and grouped["genreCounts"]["sf"] == 2
     uid = result["books"][-1]["uid"]
     assert a.api("search?work=" + uid)["total"] == 2
     assert a.api("search?notGenre=sf")["total"] == 0

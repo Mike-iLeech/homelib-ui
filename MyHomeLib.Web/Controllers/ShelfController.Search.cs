@@ -133,7 +133,16 @@ public partial class ShelfController
             }
             if (page == 1)
             {
-                if (unfiltered)
+                if (grouped)
+                {
+                    // Count a work once per genre, including a genre present only on a
+                    // hidden edition. Selecting that genre can surface that edition.
+                    using var counts = db.Sql("SELECT coalesce(g.value,'__no_genre__'),count(DISTINCT b.work)"
+                        + source.Replace(" WHERE ", " LEFT JOIN json_each(b.genres) g ON true WHERE ")
+                        + where + " GROUP BY g.value", values.ToArray());
+                    genres = counts.Rows(r => (r.GetString(0), r.GetInt32(1))).ToDictionary();
+                }
+                else if (unfiltered)
                     genres = (await search.SearchCatalogAsync(new BookQuery(PageSize: 1), ct)).GenreCounts.ToDictionary();
                 else
                 {
