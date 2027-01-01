@@ -1,5 +1,8 @@
 import { getApiBase } from "./endpointStore"
-import { getCurrentLocale } from "./i18n"
+import { getCurrentLocale, translate } from "./i18n"
+
+export type DownloadFormat = "fb2" | "epub"
+export class EpubError extends Error {}
 
 function getJsonHeaders() {
     return {
@@ -81,13 +84,13 @@ export function saveBlob(blob: Blob, fileName: string) {
 }
 
 function parseDownloadName(contentDisposition: string | null) {
-    if (!contentDisposition) return "book.bin"
+    if (!contentDisposition) return ""
 
     const utf8Match = contentDisposition.match(/filename\*=UTF-8''([^;]+)/i)
     if (utf8Match?.[1]) return decodeURIComponent(utf8Match[1])
 
     const simpleMatch = contentDisposition.match(/filename="?([^";]+)"?/i)
-    return simpleMatch?.[1] ?? "book.bin"
+    return simpleMatch?.[1] ?? ""
 }
 
 export const apiClient = {
@@ -128,8 +131,9 @@ export const apiClient = {
     },
 
     async downloadBook(payload: Record<string, unknown>) {
+        const epub = payload.format === "epub"
         const response = payload.uid
-            ? await fetch(`${getApiBase()}/download/${encodeURIComponent(String(payload.uid))}`, {
+            ? await fetch(`${getApiBase()}/download/${encodeURIComponent(String(payload.uid))}${epub ? ".epub" : ""}`, {
                   headers: {
                       ...(payload.owner ? { "X-Shelf": String(payload.owner) } : {}),
                       ...(payload.catalog ? { "X-Catalog": String(payload.catalog) } : {}),
@@ -142,6 +146,12 @@ export const apiClient = {
                   body: JSON.stringify(payload),
               })
 
+        if (
+            epub &&
+            (response.status === 422 ||
+                (response.ok && response.headers.get("content-type")?.split(";")[0] !== "application/epub+zip"))
+        )
+            throw new EpubError(translate("error.epubFailed"))
         if (!response.ok) {
             const errorText = await response.text()
             if (response.status === 409 && payload.catalog) window.location.reload()

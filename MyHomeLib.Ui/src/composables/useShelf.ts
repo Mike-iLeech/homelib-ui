@@ -1,6 +1,6 @@
 import { computed, onScopeDispose, reactive, ref, shallowRef, watch } from "vue"
 
-import { saveBlob } from "../services/apiClient"
+import { saveBlob, type DownloadFormat } from "../services/apiClient"
 import { localeRef, translate as t } from "../services/i18n"
 import { type Book, randomBook, type useServerLibrary } from "./useServerLibrary"
 
@@ -72,7 +72,7 @@ export function useShelf(catalog: Catalog) {
     const busy = ref(false)
     const error = ref("")
     const bundleBusy = ref(false)
-    const more = ref<{ series: string; part: number; parts: number }>()
+    const more = ref<{ series: string; part: number; parts: number; format: DownloadFormat }>()
     const marks = computed(() => new Map(profile.value?.marks?.map((m) => [m.uid, m])))
     const lists = computed(() =>
         Array.from(
@@ -197,7 +197,7 @@ export function useShelf(catalog: Catalog) {
             catalog.update({ shelf: newName === null ? "" : "list:" + newName })
         return true
     }
-    async function bundle(series?: string, part = 1) {
+    async function bundle(series?: string, part = 1, format: DownloadFormat = "fb2") {
         if (bundleBusy.value) return
         const uids = series ? [] : [...selected.value]
         bundleBusy.value = true
@@ -210,14 +210,16 @@ export function useShelf(catalog: Catalog) {
                     "X-Shelf": catalog.owner.value || "guest",
                     "X-Catalog": catalog.catalogVersion.value,
                 },
-                body: JSON.stringify({ series, part, uids }),
+                body: JSON.stringify({ series, part, uids, format }),
             })
             if (!response.ok) {
                 if (response.status === 409) void refresh()
                 error.value =
-                    response.status === 413
-                        ? tr("Больше 512 МБ. Выберите меньше книг.", "Over 512 MB. Select fewer books.")
-                        : tr("Не удалось собрать архив. Попробуйте позже.", "Could not build ZIP. Try later.")
+                    response.status === 422
+                        ? t("error.epubBundleFailed")
+                        : response.status === 413
+                          ? tr("Больше 512 МБ. Выберите меньше книг.", "Over 512 MB. Select fewer books.")
+                          : tr("Не удалось собрать архив. Попробуйте позже.", "Could not build ZIP. Try later.")
                 return
             }
             const parts = Number(response.headers.get("X-Parts"))
@@ -225,7 +227,7 @@ export function useShelf(catalog: Catalog) {
                 ? series.replace(/[\\/:*?"<>|]/g, "_").slice(0, 85) + (parts > 1 ? "-" + part : "")
                 : "books"
             saveBlob(await response.blob(), filename + ".zip")
-            if (series) more.value = parts > part ? { series, part: part + 1, parts } : undefined
+            if (series) more.value = parts > part ? { series, part: part + 1, parts, format } : undefined
             else selected.value = selected.value.filter((uid) => !uids.includes(uid))
             if (catalog.owner.value) void refresh()
         } catch {

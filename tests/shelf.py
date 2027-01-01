@@ -8,6 +8,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
@@ -46,12 +47,43 @@ def archive(number, titles):
             genres = "<genre>SF</genre><genre>sf_social</genre>" if i == 21 else "<genre>sf</genre>"
             if i == 30:
                 genres = ""
-            z.writestr(f"{i}.fb2", f"""<FictionBook xmlns="urn:fb2" xmlns:x="urn:x"><description><title-info>
+            z.writestr(f"{i}.fb2", f"""<?xml version="1.0" encoding="windows-1251"?><FictionBook xmlns="urn:fb2" xmlns:x="http://www.w3.org/1999/xlink"><description><title-info>
 <author><first-name>Test</first-name><last-name>Writer</last-name></author>{genres}
 <book-title>{title}</book-title><lang>ru</lang><sequence name="Cycle" number="{i}"/>
 <annotation><p>Зелёный космос</p></annotation><translator><last-name>Петров</last-name></translator>
 <coverpage><image x:href="#a"/></coverpage></title-info><publish-info><publisher>Мир</publisher>
-<year>1969</year><isbn>123</isbn></publish-info></description><body/><binary id="a">/9j/AAAA</binary></FictionBook>""")
+<year>1969</year><isbn>123</isbn></publish-info></description>
+<body><section><title><p>Глава 1</p></title><p>Тест <emphasis>текста</emphasis> &amp; <a x:href="#note">1</a></p>
+<image x:href="#a"/><p><a x:href="javascript:bad">Безопасная ссылка</a></p></section></body>
+<body name="notes"><section id="note"><p>Сноска</p></section></body>
+<binary id="a">/9j/AAAA</binary></FictionBook>""".encode("cp1251"))
+
+
+def check_epub(data):
+    with ZipFile(io.BytesIO(data)) as z:
+        assert z.testzip() is None
+        first = z.infolist()[0]
+        assert first.filename == "mimetype" and not first.compress_type and not first.extra
+        assert z.read(first) == b"application/epub+zip"
+        root = ET.fromstring(z.read("META-INF/container.xml")).find(".//{*}rootfile")
+        package = ET.fromstring(z.read(root.attrib["full-path"]))
+        manifest = {item.attrib["id"]: item.attrib for item in package.find("{*}manifest")}
+        assert package.find(".//{*}creator").text == "Test Writer"
+        assert package.find(".//{*}language").text == "ru"
+        assert all(item["href"] in z.namelist() for item in manifest.values())
+        cover = next(x["href"] for x in manifest.values() if x.get("properties") == "cover-image")
+        assert z.read(cover).startswith(b'\xff\xd8')
+        nav = ET.fromstring(z.read(next(x["href"] for x in manifest.values() if x.get("properties") == "nav")))
+        chapter = nav.find(".//{*}a")
+        assert chapter.text == "Глава 1"
+        path, target = chapter.attrib["href"].split("#")
+        assert path == manifest[package.find(".//{*}itemref").attrib["idref"]]["href"]
+        html = ET.fromstring(z.read(path))
+        assert html.find(f".//*[@id='{target}']") is not None
+        assert html.find(".//{*}em").text == "текста"
+        assert len(html.findall(".//{*}img")) == 2 and b"javascript:" not in z.read(path)
+        ref = html.find(".//{*}a").attrib["href"]
+        assert ref.startswith("#") and "Сноска" in "".join(html.find(f".//*[@id='{ref[1:]}']").itertext())
 
 
 def check():
@@ -162,8 +194,20 @@ def check():
     a.login("USER", False)
     assert a.api("profile")["marks"][0]["stars"] == 5
     print("PASS login, logout, CSRF header, personal filters and account isolation")
-    a.api("/download/" + uid)
+    invalid = a.api("search?order=title&q=Original")["books"][0]["uid"]
+    a.api("/download/" + invalid + ".epub", code=422)
+    a.api("bundle", dict(uids=[uid, invalid], format="epub"), 422)
+    a.api("bundle", dict(uids=[uid], format="other"), 400)
+    assert a.api("search?shelf=history")["total"] == 0
+    check_epub(a.api("/download/" + uid + ".epub"))
     wait_for(lambda: a.api("search?shelf=history")["total"] == 1)
+    assert a.api("/download/" + uid).startswith(b"<?xml")
+    with ZipFile(io.BytesIO(a.api("/download/" + uid + ".zip"))) as z:
+        assert z.read(z.namelist()[0]) == a.api("/download/" + uid)
+    with ZipFile(io.BytesIO(a.api("bundle", dict(uids=[uid], format="epub")))) as z:
+        assert z.namelist()[0].endswith(".epub")
+        check_epub(z.read(z.namelist()[0]))
+    print("PASS EPUB contents, Cyrillic text, cover, references, ZIP and failure without history")
     for payload, n in [(dict(uids=[uid]), 1), (dict(uids=[], series="Cycle"), 3)]:
         with ZipFile(io.BytesIO(a.api("bundle", payload))) as z:
             assert len(z.namelist()) == n and z.namelist()[0].startswith("001 - ") and z.testzip() is None

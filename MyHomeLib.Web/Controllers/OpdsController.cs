@@ -360,6 +360,9 @@ public class OpdsController(
                 // understand, and fb2+zip is the more widely supported of the two.
                 new OpdsLink("http://opds-spec.org/acquisition", BookDownloadService.Fb2ZipContentType, $"/download/{book.Uid}.zip"),
                 new OpdsLink("http://opds-spec.org/acquisition", BookDownloadService.Fb2ContentType, $"/download/{book.Uid}"),
+                .. book.Ext.Equals("fb2", StringComparison.OrdinalIgnoreCase)
+                    ? new[] { new OpdsLink("http://opds-spec.org/acquisition", Fb2Epub.ContentType, $"/download/{book.Uid}.epub") }
+                    : Array.Empty<OpdsLink>(),
             ])
         {
             Authors = book.AuthorList,

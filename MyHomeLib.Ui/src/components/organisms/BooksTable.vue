@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import DownloadButtons from "../molecules/DownloadButtons.vue"
+import type { DownloadFormat } from "../../services/apiClient"
 import type { BookFilter } from "../../composables/useServerLibrary"
 import { type Shelf, tr, statuses } from "../../composables/useShelf"
 import BookCover from "../molecules/BookCover.vue"
@@ -20,7 +22,7 @@ const props = defineProps<{
     genreLabel?: (code: string) => string
 }>()
 const emit = defineEmits<{
-    (e: "download", book: any): void
+    (e: "download", book: any, format?: DownloadFormat): void
     (e: "next-page"): void
     (e: "previous-page"): void
     (e: "browse", filter: BookFilter, additive: boolean): void
@@ -250,7 +252,14 @@ function facet(field: BookFilter["field"], value: string) {
                         </td>
                         <td class="text-base-content/60 text-xs whitespace-nowrap">{{ book.date || "—" }}</td>
                         <td>
+                            <DownloadButtons
+                                v-if="book.ext?.toLowerCase() === 'fb2'"
+                                :busy="downloadingById[String(book.id)]"
+                                compact
+                                @download="$emit('download', book, $event)"
+                            />
                             <button
+                                v-else
                                 class="btn btn-primary btn-xs"
                                 :class="downloadingById[String(book.id)] ? 'animate-pulse opacity-80' : 'btn-outline'"
                                 data-test="books-table-download-btn"

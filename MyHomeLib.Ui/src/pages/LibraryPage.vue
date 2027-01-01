@@ -24,14 +24,15 @@ import BooksTable from "../components/organisms/BooksTable.vue"
 import GenreSidebar from "../components/organisms/GenreSidebar.vue"
 import LibraryControls from "../components/organisms/LibraryControls.vue"
 import LibraryLoading from "../components/organisms/LibraryLoading.vue"
+import type { DownloadFormat } from "../services/apiClient"
 import type { BookFilter } from "../composables/useServerLibrary"
 
 const home = import.meta.env.VITE_STANDALONE !== "true" && !window.location.search
 const state = useLibrary(home)
 const server = "browse" in state ? state : null
 const shelf = server ? useShelf(server) : undefined
-async function download(book: Parameters<typeof state.downloadBook>[0]) {
-    await state.downloadBook(book)
+async function download(book: Parameters<typeof state.downloadBook>[0], format: DownloadFormat = "fb2") {
+    await state.downloadBook(book, format)
     if (shelf?.profile?.id) await shelf.refresh()
 }
 const results = ref<HTMLElement>()

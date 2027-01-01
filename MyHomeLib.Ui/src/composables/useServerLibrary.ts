@@ -1,6 +1,6 @@
 import { computed, nextTick, onScopeDispose, reactive, ref, watch } from "vue"
 
-import { apiClient, saveBlob } from "../services/apiClient"
+import { apiClient, saveBlob, type DownloadFormat, EpubError } from "../services/apiClient"
 import { loadGenreLabels } from "../services/genreLabelsService"
 import { localeRef, translate as t } from "../services/i18n"
 import { type CatalogView, filterKey, parseView, queryOf, useCatalogHistory } from "./catalogHistory"
@@ -349,18 +349,19 @@ export function useServerLibrary(home = false) {
             )
     }
 
-    async function downloadBook(book: Book) {
+    async function downloadBook(book: Book, format: DownloadFormat = "fb2") {
         downloadingById[book.uid] = true
         error.value = ""
         try {
             const { blob, fileName } = await apiClient.downloadBook({
                 uid: book.uid,
+                format,
                 owner: owner.value,
                 catalog: catalogVersion.value,
             })
-            saveBlob(blob, fileName || `${book.file}.${book.ext}`)
-        } catch {
-            error.value = t("error.downloadFailed")
+            saveBlob(blob, fileName || `${book.file}.${format === "epub" ? format : book.ext}`)
+        } catch (e) {
+            error.value = e instanceof EpubError ? e.message : t("error.downloadFailed")
         } finally {
             delete downloadingById[book.uid]
         }

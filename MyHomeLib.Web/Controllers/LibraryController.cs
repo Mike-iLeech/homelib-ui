@@ -66,11 +66,13 @@ public class LibraryController(
             return BadRequest(localizer["archiveFile, file and ext are required."]);
         }
 
-        if (!string.IsNullOrWhiteSpace(_config.ArchiveDirectory))
+        if (request.Format is not ("fb2" or "epub")) return BadRequest();
+        if (request.Format == "epub" || !string.IsNullOrWhiteSpace(_config.ArchiveDirectory))
         {
             // Resolve the indexed book through the same guarded GET used by OPDS and e-readers.
             var uid = BookUid.For(request.ArchiveFile, request.File, request.Ext.TrimStart('.'));
-            Response.Headers.Location = Url.Action(nameof(DownloadController.Raw), "Download", new { uid });
+            var action = request.Format == "epub" ? nameof(DownloadController.Epub) : nameof(DownloadController.Raw);
+            Response.Headers.Location = Url.Action(action, "Download", new { uid });
             return StatusCode(StatusCodes.Status303SeeOther);
         }
 

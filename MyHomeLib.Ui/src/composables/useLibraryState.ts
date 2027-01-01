@@ -549,7 +549,7 @@ export const useLibraryState = createGlobalState(() => {
         goToPage(currentPage.value - 1)
     }
 
-    async function downloadBook(book) {
+    async function downloadBook(book, format = "fb2") {
         if (!book || !magnetUri.value) return
 
         downloadingById[book.id] = true
@@ -559,12 +559,13 @@ export const useLibraryState = createGlobalState(() => {
             const { blob, fileName } = await apiClient.downloadBook({
                 magnetUri: magnetUri.value,
                 archiveFile: book.archiveFile,
+                format,
                 file: book.file,
                 ext: book.ext,
                 title: book.title,
                 authors: book.authors,
             })
-            saveBlob(blob, fileName || `${book.file}.${book.ext}`)
+            saveBlob(blob, fileName || `${book.file}.${format === "epub" ? format : book.ext}`)
         } catch (err) {
             error.value = err instanceof Error ? err.message : t("error.downloadFailed")
         } finally {

@@ -9,4 +9,5 @@ public sealed record LibraryDirectDownloadRequest(
     string File,
     string Ext,
     string? Title,
-    string? Authors);
+    string? Authors,
+    string Format = "fb2");

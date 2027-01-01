@@ -1,3 +1,4 @@
+using Format = MyHomeLib.Web.Services.BookDownloadService.Format;
 using Microsoft.AspNetCore.Cors;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -21,12 +22,15 @@ public class DownloadController(
     ILogger<DownloadController> logger) : ControllerBase
 {
     [HttpGet("/download/{uid}")]
-    public Task<IActionResult> Raw(string uid, CancellationToken ct) => Serve(uid, zipped: false, ct);
+    public Task<IActionResult> Raw(string uid, CancellationToken ct) => Serve(uid, Format.Original, ct);
+
+    [HttpGet("/download/{uid}.epub")]
+    public Task<IActionResult> Epub(string uid, CancellationToken ct) => Serve(uid, Format.Epub, ct);
 
     [HttpGet("/download/{uid}.zip")]
-    public Task<IActionResult> Zipped(string uid, CancellationToken ct) => Serve(uid, zipped: true, ct);
+    public Task<IActionResult> Zipped(string uid, CancellationToken ct) => Serve(uid, Format.Zip, ct);
 
-    private async Task<IActionResult> Serve(string uid, bool zipped, CancellationToken ct)
+    private async Task<IActionResult> Serve(string uid, Format format, CancellationToken ct)
     {
         if (!state.IsReady)
             return StatusCode(StatusCodes.Status503ServiceUnavailable, $"Library is not ready: {state.Message}");
@@ -42,7 +46,7 @@ public class DownloadController(
 
         try
         {
-            await downloads.DownloadAsync(book, zipped, HttpContext, ct);
+            await downloads.DownloadAsync(book, format, HttpContext, ct);
             if (User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value is { } owner
                 && Request.Headers["X-Shelf"] == owner)
                 store?.Record(owner, [book]);
@@ -57,6 +61,11 @@ public class DownloadController(
             logger.LogWarning("[Download] {Uid} refused: {Message}", uid, ex.Message);
             Response.Headers.RetryAfter = "30";
             return StatusCode(StatusCodes.Status503ServiceUnavailable, ex.Message);
+        }
+        catch (EpubException ex) when (!Response.HasStarted)
+        {
+            logger.LogWarning("[Download] Cannot convert {Uid}: {Reason}", uid, ex.Message);
+            return UnprocessableEntity("Cannot convert this book to EPUB. Download the original FB2.");
         }
         catch (FileNotFoundException ex) when (!Response.HasStarted)
         {

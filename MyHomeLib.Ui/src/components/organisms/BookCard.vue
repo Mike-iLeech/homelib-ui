@@ -2,10 +2,12 @@
 import { onMounted, reactive, ref } from "vue"
 import type { Book } from "../../composables/useServerLibrary"
 import { type Shelf, type Catalog, endpoint, statuses, tr } from "../../composables/useShelf"
+import DownloadButtons from "../molecules/DownloadButtons.vue"
+import type { DownloadFormat } from "../../services/apiClient"
 import BookCover from "../molecules/BookCover.vue"
 
 const { book, shelf, catalog } = defineProps<{ book: Book; shelf: Shelf; catalog: Catalog }>()
-const emit = defineEmits<{ download: [book: Book] }>()
+const emit = defineEmits<{ download: [book: Book, format: DownloadFormat] }>()
 const dialog = ref<HTMLDialogElement>()
 const info = ref<Record<string, string>>()
 const missing = ref(false)
@@ -69,21 +71,23 @@ onMounted(async () => {
                         class="mx-auto w-32 sm:w-full"
                         :uid="book.uid"
                     />
-                    <button
-                        class="btn btn-primary btn-sm"
-                        :disabled="catalog.downloadingById[book.uid]"
-                        @click="emit('download', book)"
-                    >
-                        {{ tr("Скачать", "Download") }} FB2
-                    </button>
-                    <button
+                    <DownloadButtons
+                        :busy="catalog.downloadingById[book.uid]"
+                        @download="emit('download', book, $event)"
+                    />
+                    <DownloadButtons
                         v-if="book.series"
-                        class="btn btn-outline btn-sm h-auto py-2"
-                        :disabled="shelf.bundleBusy"
-                        @click="shelf.bundle(book.series)"
+                        :busy="shelf.bundleBusy"
+                        :label="tr('Скачать серию', 'Download series')"
+                        @download="shelf.bundle(book.series, 1, $event)"
+                    />
+                    <p
+                        v-if="catalog.error.value"
+                        class="text-error text-sm"
+                        role="alert"
                     >
-                        {{ tr("Скачать серию", "Download series") }}
-                    </button>
+                        {{ catalog.error.value }}
+                    </p>
                     <button
                         v-if="shelf.profile?.index.ready"
                         class="btn btn-ghost btn-sm h-auto py-2"
