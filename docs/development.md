@@ -145,7 +145,7 @@ dotnet run --project MyHomeLib.Web -- index --force
 
 1. В отдельной копии проекта скопируйте [.env.example](../.env.example) в `.env`. Укажите `LIBRARY_MAGNET_URI`, `LIBRARY_TITLE` и собственный `MEILI_MASTER_KEY` длиной не менее 16 байт.
 2. Проверьте соответствие ключей. В корневом файле Compose имя переменной приложения записано как `Meili__MasterKey`. [Клиент](../MyHomeLib.Web/Models/MeiliConfig.cs) читает `Meili__ApiKey`. Перед запуском с ключом замените имя переменной **у сервиса myhomelib** на `Meili__ApiKey`, сохранив значение из `MEILI_MASTER_KEY`. У сервиса Meilisearch оставьте `MEILI_MASTER_KEY`.
-3. Проверьте публикацию портов. Основной Compose публикует поиск на порту 7701 и сайт на 5080. Не открывайте порт поискового движка внешним клиентам.
+3. Проверьте публикацию портов. Основной Compose открывает сайт на порту 5080, Meilisearch на 7701 и TorrServe на автоматически выбранном порту хоста (внутри контейнера — 8090). Если поиск и TorrServe нужны только приложению, уберите секции `ports` у сервисов `meilisearch` и `torrserve`. Контейнеры смогут обращаться друг к другу по внутренней сети Compose.
 4. Выполните `docker compose up -d --build`. Проверьте `/api/status`.
 
 | Параметр | Значение по умолчанию |
