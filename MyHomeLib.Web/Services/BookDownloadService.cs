@@ -14,12 +14,13 @@ public class BookDownloadService(
     IOptions<LibraryConfig> libraryConfig,
     ILogger<BookDownloadService> logger)
 {
+    public enum Format { Original, Zip, Epub }
     public const string Fb2ContentType = "application/fb2+xml";
     public const string Fb2ZipContentType = "application/fb2+zip";
 
     private readonly LibraryConfig _config = libraryConfig.Value;
 
-    public async Task DownloadAsync(BookDocument book, bool zipped, HttpContext context, CancellationToken ct)
+    public async Task DownloadAsync(BookDocument book, Format format, HttpContext context, CancellationToken ct)
     {
         var entryName = $"{book.File}.{book.Ext}";
         logger.LogInformation("[Download] {Uid} {Archive}::{Entry}", book.Uid, book.Archive, entryName);
@@ -32,7 +33,7 @@ public class BookDownloadService(
             await using var archive = await ZipFile.OpenReadAsync(path, ct);
             var entry = archive.GetEntry(entryName) ?? throw new FileNotFoundException("Book not found in archive.");
             await using var source = await entry.OpenAsync(ct);
-            await SendAsync(source, entry.Length, book, zipped, context, ct);
+            await SendAsync(source, entry.Length, book, format, context, ct);
             return;
         }
 
@@ -50,15 +51,22 @@ public class BookDownloadService(
             new DownloadRequest(hash, book.Archive, entryName) { MagnetUri = magnetUri }, ct);
 
         using var data = new MemoryStream(response.Data, writable: false);
-        await SendAsync(data, data.Length, book, zipped, context, ct);
+        await SendAsync(data, data.Length, book, format, context, ct);
     }
 
-    private static async Task SendAsync(Stream source, long length, BookDocument book, bool zipped,
+    private static async Task SendAsync(Stream source, long length, BookDocument book, Format format,
         HttpContext context, CancellationToken ct)
     {
         var fileName = book.DownloadName().Replace('\\', '_');
 
-        if (!zipped)
+        if (format == Format.Epub)
+        {
+            await using var epub = await Fb2Epub.CreateAsync(source, length, book, ct);
+            await Results.Stream(epub, Fb2Epub.ContentType, Path.ChangeExtension(fileName, ".epub")).ExecuteAsync(context);
+            return;
+        }
+
+        if (format == Format.Original)
         {
             var contentType = book.Ext.Equals("fb2", StringComparison.OrdinalIgnoreCase)
                 ? Fb2ContentType

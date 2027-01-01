@@ -53,7 +53,13 @@ it("keeps unavailable collections and sends the current catalog on downloads", a
     await state.downloadBook(page.books[0] as Book)
     shelf.select(["first"])
     await shelf.bundle()
-    for (const call of [1, 2]) expect(request.mock.calls[call][1].headers["X-Catalog"]).toBe("books_switch_1")
+    expect(request.mock.calls[1][0]).toBe("/download/first")
+    expect(JSON.parse(request.mock.calls[2][1].body).format).toBe("fb2")
+    await state.downloadBook(page.books[0] as Book, "epub")
+    await shelf.bundle("Series", 1, "epub")
+    expect(request.mock.calls[3][0]).toBe("/download/first.epub")
+    expect(JSON.parse(request.mock.calls[4][1].body)).toMatchObject({ series: "Series", format: "epub" })
+    for (const call of [1, 2, 3, 4]) expect(request.mock.calls[call][1].headers["X-Catalog"]).toBe("books_switch_1")
 })
 
 it("loads only status on home and opens editions as a catalog link", async () => {

@@ -8,12 +8,18 @@
 
 ---
 
+## Скачивание книг
+
+В таблице и карточке книги нажмите **FB2**, чтобы получить оригинал, или **EPUB**, чтобы сервер преобразовал его при скачивании. Для серии и выделенных книг формат выбирается так же, книги придут в одном ZIP. В облегчённой версии и OPDS доступна ссылка `/download/{uid}.epub`.
+
+Конвертер сохраняет текст, главы, внутренние ссылки и встроенные JPEG, PNG и GIF. Исходные архивы не меняются. Временный файл удаляется после ответа. Для EPUB подходят FB2 до 64 МиБ и до 12 млн знаков основного текста. У очень сложных документов есть дополнительные ограничения. Если одну из книг не удалось преобразовать, ZIP не выдаётся частично. Можно выбрать FB2 или скачать книги по отдельности.
+
 ## Установка форка со своей библиотекой
 
 Нужны Linux с локальным Docker Engine, Docker Compose v2 или новее, Git, Python 3.10+ и доступ к Docker. В одной папке должны лежать **один файл INPX и ZIP-архивы с FB2**. Установщик собирает текущую копию форка, создаёт ключ поиска и запускает MyHomeLib и Meilisearch. TorrServe и magnet-ссылка не нужны.
 
 ```bash
-git clone --branch feature/hp-library https://github.com/Mike-iLeech/homelib-ui.git
+git clone --branch main https://github.com/Mike-iLeech/homelib-ui.git
 cd homelib-ui
 python3 install.py
 ```
@@ -458,11 +464,13 @@ MyHomeLibServer.slnx
 
 # MyHomeLib UI — English
 
+Choose **FB2** for the original or **EPUB** for on-demand server conversion. This works for individual downloads, selections and series. The latter two produce ZIP files. EPUB conversion accepts FB2 files up to 64 MiB with up to 12 million text characters and supports inline JPEG, PNG and GIF images. Very complex documents may exceed conversion limits. Download the original if conversion fails.
+
 A self-hosted web application for searching and downloading books from the [Flibusta](https://flibusta.is/) e-book library distributed as a BitTorrent.
 
 ## Installing this fork with a local library
 
-On a Linux host with local Docker Engine, Compose v2+, Git and Python 3.10+, clone the `feature/hp-library` branch of `Mike-iLeech/homelib-ui`. Run `python3 install.py` and open the one-time loopback link, or use `python3 install.py --terminal` over SSH. Optionally add `--library /srv/books` or `--library '//NAS/Books'` to skip the path prompt. Create the administrator before opening the site on port 5080.
+On a Linux host with local Docker Engine, Compose v2+, Git and Python 3.10+, clone the `main` branch of `Mike-iLeech/homelib-ui`. Run `python3 install.py` and open the one-time loopback link, or use `python3 install.py --terminal` over SSH. Optionally add `--library /srv/books` or `--library '//NAS/Books'` to skip the path prompt. Create the administrator before opening the site on port 5080.
 
 The read-only folder needs one INPX and FB2 ZIPs. SMB 3.1.1 supports guest access or a separate username (optionally `DOMAIN\user`) and password. Docker administrators can see credentials in the external volume options. Keep that volume and use a stable server IP. If the credentials contain commas, mount the share on the host first. Use a trusted network, as the catalog and downloads are public. Keep `.homelib` and the Docker volumes. Rerun the same installer without arguments after updating the sources. The torrent configuration below is separate.
 

@@ -36,7 +36,7 @@ public partial class ShelfController
             or XmlException or NotSupportedException or FormatException) { return NotFound(); }
     }
 
-    public record Bundle(string[] Uids, string? Series, int Part = 1);
+    public record Bundle(string[] Uids, string? Series, int Part = 1, string Format = "fb2");
 
     [HttpPost("bundle"), EnableRateLimiting(DownloadGuard.PolicyName), RequestSizeLimit(16000)]
     public async Task<IActionResult> BundleBooks(Bundle body, [FromServices] TorrServeThrottle throttle, CancellationToken ct)
@@ -44,6 +44,8 @@ public partial class ShelfController
         const int limit = 300;
         if (Request.Headers["X-Shelf"] != (Owner ?? "guest")) return Conflict();
         if ((Request.Headers["X-Catalog"].FirstOrDefault() ?? "books") != store.Catalog) return Conflict();
+        if (body.Format is not ("fb2" or "epub")) return BadRequest();
+        bool epub = body.Format == "epub";
         var books = new List<BookDocument>();
         if (body.Series is { } series)
         {
@@ -84,12 +86,16 @@ public partial class ShelfController
                     var entry = source.GetEntry(name) ?? throw new FileNotFoundException();
                     if ((remaining -= entry.Length) < 0) return StatusCode(413);
                     var safe = Regex.Replace(book.DownloadName(), @"[\\/:*?""<>|\p{Cc}]", "_");
+                    if (epub) safe = Path.ChangeExtension(safe, ".epub");
                     while (System.Text.Encoding.UTF8.GetByteCount(safe) > 225)
-                        safe = safe[..^10] + ".fb2";
+                        safe = safe[..^12] + (epub ? ".epub" : ".fb2");
                     var prefix = $"{++i:D3} - ";
-                    using var dest = zip.CreateEntry(prefix + safe, CompressionLevel.Fastest).Open();
                     using var input = entry.Open();
-                    await input.CopyToAsync(dest, ct);
+                    await using var converted = epub ? await Fb2Epub.CreateAsync(input, entry.Length, book, ct) : null;
+                    if (converted != null && (remaining -= Math.Max(0, converted.Length - entry.Length)) < 0)
+                        return StatusCode(413);
+                    using var dest = zip.CreateEntry(prefix + safe, epub ? CompressionLevel.NoCompression : CompressionLevel.Fastest).Open();
+                    await (converted ?? input).CopyToAsync(dest, ct);
                 }
             }
             output.Position = 0;
@@ -97,6 +103,10 @@ public partial class ShelfController
                 .ExecuteAsync(HttpContext);
             store.Record(Owner, books);
             return new EmptyResult();
+        }
+        catch (EpubException) when (!Response.HasStarted)
+        {
+            return UnprocessableEntity("Cannot convert one of the selected books to EPUB. Download FB2 instead.");
         }
         catch (Exception ex) when (!Response.HasStarted && ex is IOException or InvalidDataException
             or UnauthorizedAccessException or TorrServeBusyException or NotSupportedException)

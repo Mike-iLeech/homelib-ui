@@ -91,10 +91,10 @@ const { term, message, busy, lucky } = useLuckyBook(shelf)
                 v-if="shelf.more"
                 class="btn btn-sm mt-3"
                 :disabled="shelf.bundleBusy"
-                @click="shelf.bundle(shelf.more.series, shelf.more.part)"
+                @click="shelf.bundle(shelf.more.series, shelf.more.part, shelf.more.format)"
             >
                 {{ shelf.more.series }} · {{ tr("Скачать часть", "Download part") }} {{ shelf.more.part }} /
-                {{ shelf.more.parts }}
+                {{ shelf.more.parts }} · {{ shelf.more.format.toUpperCase() }}
             </button>
             <p
                 class="mt-3 text-sm"

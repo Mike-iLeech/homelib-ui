@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DownloadButtons from "../molecules/DownloadButtons.vue"
 import { computed } from "vue"
 import { type Shelf, type Catalog, tr } from "../../composables/useShelf"
 import { useI18nState } from "../../services/i18n"
@@ -26,14 +27,12 @@ const columns = ["title", "authors", "series", "genres", "lang", "added"]
             >
                 {{ tr("Исключение по клику", "Click to exclude") }} ×
             </button>
-            <button
+            <DownloadButtons
                 v-if="series"
-                class="btn btn-outline btn-primary btn-sm"
-                :disabled="shelf.bundleBusy"
-                @click="shelf.bundle(series)"
-            >
-                {{ tr("Скачать серию", "Download series") }}
-            </button>
+                :busy="shelf.bundleBusy"
+                :label="tr('Скачать серию', 'Download series')"
+                @download="shelf.bundle(series, 1, $event)"
+            />
             <div class="ml-auto flex flex-wrap gap-2">
                 <select
                     :aria-label="tr('Сортировка', 'Sort')"
@@ -69,13 +68,11 @@ const columns = ["title", "authors", "series", "genres", "lang", "added"]
             class="flex flex-wrap items-center gap-2"
         >
             <template v-if="shelf.selected.length">
-                <button
-                    class="btn btn-sm btn-primary"
-                    :disabled="shelf.bundleBusy"
-                    @click="shelf.bundle()"
-                >
-                    {{ tr("Скачать ZIP", "Download ZIP") }} · {{ shelf.selected.length }}
-                </button>
+                <DownloadButtons
+                    :busy="shelf.bundleBusy"
+                    :label="tr('Скачать ZIP', 'Download ZIP') + ' · ' + shelf.selected.length"
+                    @download="shelf.bundle(undefined, 1, $event)"
+                />
                 <button
                     class="btn btn-sm"
                     @click="shelf.select([])"
@@ -87,10 +84,10 @@ const columns = ["title", "authors", "series", "genres", "lang", "added"]
                 v-if="shelf.more"
                 class="btn btn-sm"
                 :disabled="shelf.bundleBusy"
-                @click="shelf.bundle(shelf.more.series, shelf.more.part)"
+                @click="shelf.bundle(shelf.more.series, shelf.more.part, shelf.more.format)"
             >
                 {{ shelf.more.series }} · {{ tr("Скачать часть", "Download part") }} {{ shelf.more.part }} /
-                {{ shelf.more.parts }}
+                {{ shelf.more.parts }} · {{ shelf.more.format.toUpperCase() }}
             </button>
             <span
                 v-if="shelf.bundleBusy"
