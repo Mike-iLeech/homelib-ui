@@ -113,6 +113,15 @@ def check():
     assert a.api("profile")["collectionCounts"] == {"Test": 1, special: 1}
     assert a.api("search?" + urllib.parse.urlencode({"shelf": "list:" + special}))["total"] == 1
     assert b.api("profile")["collectionCounts"] == {}
+    def presets(client):
+        return {p["name"]: p["query"] for p in client.api("profile")["presets"]}
+
+    prefix = "q=list%3ATest&genre=sf&genre=sf_social&notLang=en&page=2&order=-added&"
+    saved = {"Combined": prefix + "shelf=list%3ATest", "Direct": "shelf=list:Test&lang=ru",
+             "Similar": "shelf=list%3ATest2", "Text": "q=shelf%3Dlist%3ATest&shelf=read"}
+    for name, query in saved.items():
+        a.api("preset", dict(name=name, query=query), 204)
+    saved["Saved"] = "lang=ru"
     rename = dict(name="Test", newName="  Романы #1 & +  ")
     a.api("collection", rename, 409, False)
     b.api("collection", rename, 404)
@@ -121,6 +130,7 @@ def check():
     for invalid in (" ", "Test", "x" * 201, "a\nb"):
         a.api("collection", dict(rename, newName=invalid), 400)
     a.api("collection", dict(rename, newName=special), 409)
+    assert presets(a) == saved
     assert a.api("profile")["collectionCounts"] == {"Test": 1, special: 1}
     for status in ("reading", "want", "dropped", "read"):
         a.api("mark", dict(mark, status=status), 204)
@@ -172,9 +182,15 @@ def check():
     a.api("mark", dict(mark, uid=fresh_uid, shelves=["Test", "Fresh only"]), 204)
     assert a.api("profile")["collectionCounts"] == {"Test": 2, "Fresh only": 1}
     b.api("mark", mark, 204)
+    b.api("preset", dict(name="Combined", query=saved["Combined"]), 204)
     before = a.api("profile")["marks"]
     a.api("collection", rename, 204)
     renamed = rename["newName"].strip()
+    encoded = urllib.parse.urlencode({"shelf": "list:" + renamed})
+    expected = dict(saved, Combined=prefix + encoded, Direct=encoded + "&lang=ru")
+    assert presets(a) == expected
+    assert presets(b) == {"Combined": saved["Combined"]}
+    assert a.api("search?" + presets(a)["Direct"])["total"] == 2
     assert a.api("profile")["collectionCounts"] == {renamed: 2, "Fresh only": 1}
     assert a.api("search?" + urllib.parse.urlencode({"shelf": "list:" + renamed}))["total"] == 2
     assert a.api("search?shelf=list:Test")["total"] == 0
@@ -182,7 +198,11 @@ def check():
     a.api("mark", stale, 204)
     a.api("mark", dict(stale, shelves=["Test", "Another"]), 412)
     assert a.api("profile")["collectionCounts"] == {renamed: 2, "Fresh only": 1}
-    a.api("collection", dict(name=renamed, remove=True), 204)
+    a.api("collection", dict(name=renamed, newName=special), 204)
+    assert presets(a)["Combined"] == prefix + urllib.parse.urlencode({"shelf": "list:" + special})
+    a.api("collection", dict(name=special, remove=True), 204)
+    assert presets(a)["Combined"] == prefix + urllib.parse.urlencode({"shelf": "list:" + special})
+    print("PASS saved search rename, filters, special characters, collision and ownership")
     a.api("mark", stale, 204)
     assert a.api("profile")["collectionCounts"] == {"Fresh only": 1}
     assert b.api("profile")["collectionCounts"] == {"Test": 1}

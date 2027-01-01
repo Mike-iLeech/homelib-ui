@@ -1,3 +1,4 @@
+using System.Net;
 using System.Security.Claims;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -178,8 +179,39 @@ public partial class ShelfController(ShelfStore store, LibrarySearchService sear
             """, Owner, body.Name, next);
         change.Transaction = tx;
         if (change.ExecuteNonQuery() == 0) return NotFound();
+        if (next != null)
+        {
+            using var presets = db.Sql("SELECT name,query FROM presets WHERE owner=@p0", Owner);
+            presets.Transaction = tx;
+            foreach (var (name, query) in presets.Rows(r => (r.GetString(0), r.GetString(1))))
+            {
+                var renamed = RenamePresetShelf(query, body.Name, next);
+                if (renamed == query) continue;
+                using var update = db.Sql("UPDATE presets SET query=@p2 WHERE owner=@p0 AND name=@p1", Owner, name, renamed);
+                update.Transaction = tx;
+                update.ExecuteNonQuery();
+            }
+        }
         tx.Commit();
         return NoContent();
+    }
+
+    private static string RenamePresetShelf(string query, string oldName, string newName)
+    {
+        // Match URLSearchParams.get("shelf") and preserve every other parameter verbatim.
+        var parts = query.Split('&');
+        for (var i = 0; i < parts.Length; i++)
+        {
+            var part = parts[i];
+            var keyStart = i == 0 && part.StartsWith('?') ? 1 : 0;
+            var separator = part.IndexOf('=');
+            var key = separator < 0 ? part[keyStart..] : part[keyStart..separator];
+            if (WebUtility.UrlDecode(key) != "shelf") continue;
+            if (separator < 0 || WebUtility.UrlDecode(part[(separator + 1)..]) != "list:" + oldName) break;
+            parts[i] = part[..(separator + 1)] + WebUtility.UrlEncode("list:" + newName);
+            return string.Join('&', parts);
+        }
+        return query;
     }
 
     public record Preference(string Name, string? Query, bool Remove);
