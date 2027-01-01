@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
 import { effectScope, nextTick, reactive } from "vue"
 
-import { setLocale } from "../../services/i18n"
+import { getCurrentLocale, setLocale } from "../../services/i18n"
 import { parseView } from "../catalogHistory"
 import { type Book, randomBook, useServerLibrary } from "../useServerLibrary"
 import { useLuckyBook, useShelf } from "../useShelf"
@@ -530,7 +530,7 @@ it("clamps saved pages to the last available page and replaces the stale URL", a
     expect(history.pushState).not.toHaveBeenCalled()
 })
 
-it("requests the same page in the new locale when sorting by genre label", async () => {
+it.each(["ru", "en"] as const)("keeps the page when changing genre sorting locale from %s", async (initial) => {
     request
         .mockResolvedValueOnce(Response.json({ ready: true }))
         .mockImplementation((url: string) =>
@@ -538,15 +538,18 @@ it("requests the same page in the new locale when sorting by genre label", async
                 Response.json({ ...page, page: Number(new URL(url, "http://localhost").searchParams.get("page")) }),
             ),
         )
-    await state.openQuery("order=-genres&page=2")
-    request.mockClear()
+    const previous = getCurrentLocale()
+    const next = initial === "ru" ? "en" : "ru"
     try {
-        setLocale("en")
+        setLocale(initial)
+        await state.openQuery("order=-genres&page=2")
+        request.mockClear()
+        setLocale(next)
         await nextTick()
         await vi.advanceTimersByTimeAsync(0)
-        expect(request.mock.calls[0]?.[0]).toContain("page=2&order=-genres&locale=en")
+        expect(request.mock.calls[0]?.[0]).toContain(`page=2&order=-genres&locale=${next}`)
     } finally {
-        setLocale("ru")
+        setLocale(previous)
     }
 })
 
