@@ -37,6 +37,12 @@ with tempfile.TemporaryDirectory() as folder:
     config = install.CONFIG = root / ".homelib" / "compose.json"
     books = root / "Мои книги $NAS"
     books.mkdir()
+    for name in ["abc²", "а б", "𐐀abc"]:
+        try:
+            install.configure(str(books), name, password, password)
+            raise AssertionError("Invalid administrator login accepted")
+        except ValueError as error:
+            assert "Имя" in str(error)
     volumes = {}
     share = install.library_mount(r"\\127.0.0.1\share\Книги", volumes)
     assert share["read_only"] and volumes["books"]["driver_opts"]["device"] == "//127.0.0.1/share/Книги"

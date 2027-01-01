@@ -55,9 +55,11 @@ def configure(path, name, password, repeat, port="5080"):
     if not all(isinstance(s, str) for s in (path, name, password, repeat)):
         raise ValueError("Проверьте поля формы.")
     name = name.strip()
-    if not re.fullmatch(r"[\w.-]{3,32}", name):
+    # Match the login validator's UTF-16 letter and decimal-digit classes.
+    if not 3 <= len(name) <= 32 or any(ord(c) > 0xffff or not (
+            c.isalpha() or c.isdecimal() or c in "_.-") for c in name):
         raise ValueError("Имя должно содержать от 3 до 32 букв, цифр или знаков _ . -")
-    if password != repeat or not 10 <= len(password) <= 128:
+    if password != repeat or not 10 <= len(password.encode("utf-16-le")) // 2 <= 128:
         raise ValueError("Пароли должны совпадать и содержать от 10 до 128 символов.")
 
     key = secrets.token_hex(32)
