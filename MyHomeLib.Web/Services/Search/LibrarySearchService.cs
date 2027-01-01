@@ -137,9 +137,16 @@ public class LibrarySearchService(MeiliClient meili, IndexState state)
         var facets = query.Genres is { Count: > 0 }
             ? await SearchAsync(scope with { Genres = null }, ct)
             : page;
-        var untagged = await SearchAsync(scope with { Genres = [NoGenre] }, ct);
+        // Only the count is needed. Avoid ranking/sorting a page and collecting all facets again.
+        var untagged = await meili.SearchAsync(meili.IndexUid, new MeiliSearchRequest
+        {
+            Q = RussianText.Fold(scope.Normalized().Q),
+            Filter = BuildFilter(scope with { Genres = [NoGenre] }),
+            HitsPerPage = 1,
+            AttributesToRetrieve = [],
+        }, ct);
         var counts = new Dictionary<string, int>(facets.GenreCounts);
-        if (untagged.Total > 0) counts[NoGenre] = untagged.Total;
+        if (untagged.TotalHits > 0) counts[NoGenre] = untagged.TotalHits;
         return page with { GenreCounts = counts, YearCounts = facets.YearCounts };
     }
 

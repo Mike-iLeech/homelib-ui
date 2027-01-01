@@ -67,6 +67,15 @@ def check():
     assert a.api("search?notSeries=Cycle")["total"] == 1
     assert a.api("search?series=Cycle&order=added")["total"] == 3
     assert a.api("search?notLang=RU")["total"] == 1
+    assert a.api("search?notAuthor=TEST%20writer")["total"] == 1
+    assert a.api("search?lang=RU&genre=sf&genre=SF_SOCIAL&notGenre=sf_social&order=-added")["total"] == 2
+    for order in ["title", "-authors", "series", "-series", "-lang", "added", "genres", "-genres"]:
+        scope = "search?order=" + order + "&lang=ru"
+        all_books = a.api(scope)
+        assert all_books["total"] == 3 and sum(all_books["genreCounts"].values()) == 4
+        for page, book in enumerate(all_books["books"], 1):
+            part = a.api(scope + f"&page={page}&size=1")
+            assert part["total"] == 3 and part["books"][0]["uid"] == book["uid"]
     author = "author=test%20writer&lang=RU"
     original = a.api("/api/search?catalog=true&" + author)["books"]
     ordered = a.api("search?order=title&" + author)["books"]
@@ -131,15 +140,20 @@ def check():
         with ZipFile(io.BytesIO(a.api("bundle", payload))) as z:
             assert len(z.namelist()) == n and z.namelist()[0].startswith("001 - ") and z.testzip() is None
     wait_for(lambda: a.api("search?shelf=history")["total"] == 3)
+    assert a.api("search?q=fresh&order=title")["total"] == 0
     archive(3, ["Fresh"])
     wait_for(lambda: a.api("search?shelf=feed")["total"] == 1)
     assert a.api("search?days=7")["total"] == 1
+    assert a.api("search?q=fresh&order=-added")["total"] == 1
+    assert a.api("search?author=Test%20Writer&order=title")["total"] == 4
     assert b.api("search?shelf=feed")["total"] == 0
     fresh_uid = a.api("search?shelf=feed")["books"][0]["uid"]
     a.api("mark", dict(mark, uid=fresh_uid), 204)
     assert a.api("profile")["counts"]["read"] == 2
     (root / "3.zip").unlink()
     wait_for(lambda: a.api("search?shelf=feed")["total"] == 0, attempts=165)
+    assert a.api("search?q=fresh&order=title")["total"] == 0
+    assert a.api("search?author=Test%20Writer&order=title")["total"] == 3
     assert a.api("profile")["counts"]["read"] == a.api("profile")["counts"]["favorites"] == 1
     print("PASS ZIP, series, history, new arrival, author feed, removal")
     return a

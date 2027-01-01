@@ -1,10 +1,15 @@
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace MyHomeLib.Web.Services;
 
-public sealed class ShelfStore
+public sealed class ShelfStore : IDisposable
 {
     private readonly string _connection;
+    // Only public catalog IDs are cached. Account-specific filtering still runs on every request.
+    internal MemoryCache Hits { get; } = new(new MemoryCacheOptions { SizeLimit = 120_000 });
+    public void Dispose() => Hits.Dispose();
+
     public volatile bool Ready;
     public int Checked;
     public int Skipped;
@@ -29,10 +34,39 @@ public sealed class ShelfStore
             CREATE INDEX IF NOT EXISTS byArchive ON books(archive);
             CREATE INDEX IF NOT EXISTS byDate ON books(arrived);
             CREATE INDEX IF NOT EXISTS byWork ON books(work);
+            CREATE INDEX IF NOT EXISTS byTitle ON books(title);
+            CREATE INDEX IF NOT EXISTS byAuthors ON books(authors);
+            CREATE INDEX IF NOT EXISTS byAdded ON books(added);
+            CREATE INDEX IF NOT EXISTS byLang ON books(lang);
+            CREATE INDEX IF NOT EXISTS bySeries ON books(series,num IS NULL,num);
+            CREATE INDEX IF NOT EXISTS bySeriesDesc ON books(series DESC,num IS NULL,num DESC);
+            CREATE INDEX IF NOT EXISTS byGenres ON books(genres,lang);
             CREATE TABLE IF NOT EXISTS details(uid TEXT PRIMARY KEY, annotation TEXT, publisher TEXT,
                 translator TEXT, year TEXT, isbn TEXT, failed INTEGER);
             """);
         create.ExecuteNonQuery();
+
+        // Index individual authors, including coauthors. Backfill once and update atomically with each ZIP.
+        using (var setup = db.BeginTransaction())
+        using (var people = db.Sql("SELECT 1 FROM sqlite_schema WHERE name='book_authors'"))
+        {
+            people.Transaction = setup;
+            if (people.ExecuteScalar() == null)
+            {
+                people.CommandText = """
+                    CREATE TABLE book_authors(name TEXT,uid TEXT,PRIMARY KEY(name,uid)) WITHOUT ROWID;
+                    INSERT OR IGNORE INTO book_authors SELECT authorKey(j.value),b.uid FROM books b,json_each(b.people) j ORDER BY 1,2;
+                    CREATE TRIGGER add_people AFTER INSERT ON books BEGIN
+                        INSERT OR IGNORE INTO book_authors SELECT authorKey(value),new.uid FROM json_each(new.people);
+                    END;
+                    CREATE TRIGGER drop_people AFTER DELETE ON books BEGIN
+                        DELETE FROM book_authors WHERE name IN (SELECT authorKey(value) FROM json_each(old.people)) AND uid=old.uid;
+                    END;
+                    """;
+                people.ExecuteNonQuery();
+            }
+            setup.Commit();
+        }
 
         // The original table allowed only one author per owner.
         using var tx = db.BeginTransaction();
@@ -60,6 +94,7 @@ public sealed class ShelfStore
     {
         var db = new SqliteConnection(_connection);
         db.Open();
+        db.CreateFunction("authorKey", (string name) => name.ToUpperInvariant(), isDeterministic: true);
         using var setup = db.Sql("PRAGMA synchronous=NORMAL");
         setup.ExecuteNonQuery();
         return db;

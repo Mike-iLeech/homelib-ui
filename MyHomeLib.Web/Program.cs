@@ -46,7 +46,7 @@ if (!indexOnly && !string.IsNullOrWhiteSpace(shelf))
     builder.Services.AddRateLimiter(options => options.AddPolicy("login", ctx =>
         RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "-", _ =>
             new FixedWindowRateLimiterOptions { PermitLimit = 12, Window = TimeSpan.FromMinutes(1) })));
-    builder.Services.AddSingleton(new ShelfStore(shelf));
+    builder.Services.AddSingleton(_ => new ShelfStore(shelf));
     builder.Services.AddSingleton<BookDetails>();
     builder.Services.AddHostedService<ShelfIndex>();
 }
