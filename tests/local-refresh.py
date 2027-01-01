@@ -44,7 +44,8 @@ def write_inpx(path, titles, deleted=(), extra=False):
             row = "\x04".join(["Test,Author", "sf", title, "", "", str(i), "100",
                                str(i), "1" if i in deleted else "0", "fb2", "2026-01-01", "en"])
             if extra and i == 3:
-                row += "\n" + row.replace(title, "CatalogExtra").replace("\x043\x04", "\x044\x04")
+                row += "\n" + "\x04".join(["Test,Author", "sf", "CatalogExtra", "", "", "4", "100",
+                                           "4", "1" if 4 in deleted else "0", "fb2", "2026-01-01", "en"])
             z.writestr(f"{i}.inp", row)
 
 
@@ -114,6 +115,23 @@ def verify_withdrawals(root, url):
     write_inpx(root / "library.inpx", ["Original", "Official"])
     wait_for(lambda: books() == ["Official", "Original", "Third"])
     print("PASS explicit withdrawal, omitted archive retained, reinstatement")
+    titles = ["Original", "Official", "Updated"]
+    archive = root / "3.zip"
+    with ZipFile(archive, "w") as z:
+        z.writestr("3.fb2", "fixture")
+    write_inpx(root / "library.inpx", titles, extra=True)
+    wait_for(lambda: books() == ["Official", "Original", "Updated"])
+    with ZipFile(archive, "a") as z:
+        z.writestr("4.fb2", "fixture")
+    complete = ["CatalogExtra", "Official", "Original", "Updated"]
+    wait_for(lambda: books() == complete)
+    archive.rename(root / "3.part")
+    write_inpx(root / "library.inpx", titles, deleted=[4], extra=True)
+    wait_for(lambda: books() == ["Official", "Original", "Updated"])
+    write_inpx(root / "library.inpx", titles, extra=True)
+    (root / "3.part").rename(archive)
+    wait_for(lambda: books() == complete)
+    print("PASS partial ZIP contents, reinstatement after unavailable ZIP")
 
 
 if __name__ == "__main__":

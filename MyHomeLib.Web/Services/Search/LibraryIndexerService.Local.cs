@@ -6,7 +6,7 @@ namespace MyHomeLib.Web.Services.Search;
 public partial class LibraryIndexerService
 {
     private static string Stamp(FileInfo file) => $"zip:{file.Length}:{file.LastWriteTimeUtc.Ticks}";
-    private readonly HashSet<string> _waitingForZip = [];
+    private readonly Dictionary<string, string?> _waitingForZip = [];
 
     // SMB change notifications can be missed. Require two identical observations before reading.
     private async Task MonitorLocalAsync(CancellationToken ct)
@@ -44,7 +44,8 @@ public partial class LibraryIndexerService
     {
         var stored = await meili.GetIndexStateAsync(ct)
             ?? throw new InvalidOperationException("Missing local index state.");
-        if (stable.Remove("", out var stamp) && (stamp != appliedInpx || _waitingForZip.Any(stable.ContainsKey)))
+        if (stable.Remove("", out var stamp) && (stamp != appliedInpx
+            || _waitingForZip.Any(p => stable.TryGetValue(p.Key, out var current) && current != p.Value)))
         {
             try
             {
@@ -102,7 +103,7 @@ public partial class LibraryIndexerService
             if (!changed.Contains(name)) continue;
             if (!stable.TryGetValue(name, out var version))
             {
-                _waitingForZip.Add(name);
+                _waitingForZip[name] = null;
                 continue;
             }
             try
@@ -111,16 +112,16 @@ public partial class LibraryIndexerService
                 using (var source = entry.Open()) await source.CopyToAsync(buffer, ct);
                 var rows = InpReader.ReadBooks(buffer.ToArray(), name)
                     .Where(book => _config.IncludeDeleted || !book.Deleted).ToList();
-                var listed = rows.Select(book => $"{book.File}.{book.Ext}").ToHashSet();
-                await IndexZipAsync(name, version, listed, !stored.Archives.ContainsKey(name), ct);
+                var complete = await IndexZipAsync(name, version, rows, !stored.Archives.ContainsKey(name), ct);
                 foreach (var batch in rows.Select(BookDocument.From).Chunk(_config.IndexBatchSize))
                     await FlushAsync(batch, ct);
-                stored.Archives[name] = signature.Archives[name];
+                stored.Archives[name] = complete ? signature.Archives[name] : "pending";
+                if (!complete) _waitingForZip[name] = version;
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException
                 or NotSupportedException)
             {
-                _waitingForZip.Add(name);
+                _waitingForZip[name] = ex is InvalidDataException or NotSupportedException ? version : null;
                 logger.LogWarning(ex, "[Index] deferring {Archive}", name);
             }
         }
@@ -135,7 +136,8 @@ public partial class LibraryIndexerService
             {
                 await meili.DeleteBooksAsync(batch.Select(b => BookUid.For(b)).ToArray(), ct);
                 foreach (var book in batch)
-                    if (!signature.Archives.ContainsKey(book.ArchiveFile!)) stored.Archives.Remove(book.ArchiveFile!);
+                    if (!signature.Archives.ContainsKey(book.ArchiveFile!) || _waitingForZip.ContainsKey(book.ArchiveFile!))
+                        stored.Archives.Remove(book.ArchiveFile!);
             }
             if (signature.Value == stored.Signature && changed.Count == 0
                 && stored.Total == await meili.CountDocumentsAsync(meili.IndexUid, ct)) return;
@@ -148,16 +150,17 @@ public partial class LibraryIndexerService
         await PublishLocalAsync(stored, ct);
     }
 
-    private async Task IndexZipAsync(string name, string stamp, HashSet<string>? listed, bool discover, CancellationToken ct)
+    private async Task<bool> IndexZipAsync(string name, string stamp, List<BookItem>? rows, bool discover, CancellationToken ct)
     {
         var file = new FileInfo(Path.Combine(_config.ArchiveDirectory!, name));
         if (file.LinkTarget is not null || Stamp(file) != stamp) throw new IOException("Linked or changing archive.");
         using var zip = ZipFile.OpenRead(file.FullName);
         if (zip.Entries.Count == 0) throw new InvalidDataException($"Empty archive: {name}");
-        if (listed != null && listed.Any(key => zip.GetEntry(key) == null))
-            throw new InvalidDataException($"Missing entries in {name}.");
+        // A release can advertise some entries before their files arrive. Publish the rest.
+        var complete = rows == null || rows.RemoveAll(b => zip.GetEntry($"{b.File}.{b.Ext}") == null) == 0;
         // Never overwrite earlier catalog metadata when a later INPX omits a row.
-        if (!discover || !_config.IncludeDeleted) return;
+        if (!discover || !_config.IncludeDeleted) return complete;
+        var listed = rows?.Select(b => $"{b.File}.{b.Ext}").ToHashSet();
         var batch = new List<BookDocument>();
         foreach (var entry in zip.Entries)
         {
@@ -181,6 +184,7 @@ public partial class LibraryIndexerService
         file.Refresh();
         if (Stamp(file) != stamp) throw new IOException("Archive changed during read.");
         if (batch.Count > 0) await FlushAsync(batch, ct);
+        return complete;
     }
 
     private async Task PublishLocalAsync(IndexStateDocument stored, CancellationToken ct)
