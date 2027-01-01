@@ -307,6 +307,7 @@ def verify_removals(folder, engine, url, image):
         (root / "1.part").replace(first)
     print("PASS existing search stays available across missing ZIP during forced rebuild")
 
+    write_inpx(root / "library.inpx", ["First", "Second", "Third"], extra=True)
     first.rename(root / "1.part")
     with container("--network", "container:" + engine, "-v", folder + ":/library:ro",
                    "-e", "Library__InpxPath=/library/catalog/library.inpx",
@@ -318,7 +319,10 @@ def verify_removals(folder, engine, url, image):
         (root / "1.part").replace(first)
         wait_for(lambda: count() == 6)
         assert books()[first.name] == original[first.name]
-    print("PASS permanent ZIP loss before forced rebuild, then monitoring resumed")
+        with ZipFile(root / "3.zip", "a") as z:
+            z.writestr("4.fb2", data)
+        wait_for(lambda: count() == 7)
+    print("PASS permanent ZIP loss, partial INPX contents during rebuild, then monitoring resumed")
 
 
 if __name__ == "__main__":

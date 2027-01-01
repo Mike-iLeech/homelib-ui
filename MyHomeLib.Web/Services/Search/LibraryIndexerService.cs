@@ -82,14 +82,20 @@ public partial class LibraryIndexerService(
                 try
                 {
                     await IndexAsync(ct, monitor);
-                    if (monitor) await MonitorLocalAsync(ct);
-                    return;
+                    break;
+                }
+                catch (Exception ex) when (monitor && state.IsReady && !ct.IsCancellationRequested
+                    && (ex is InvalidOperationException || delay > PassRetryDelay))
+                {
+                    // A failed optional replacement must not disable live search or polling.
+                    logger.LogWarning(ex, "[Index] keeping live index and resuming local monitoring");
+                    break;
                 }
                 // After a host reboot the containers start in any order (Docker's restart
                 // policy ignores depends_on), so a dependency being down is expected and
                 // passes by itself. Giving up would leave the library down until a restart.
                 catch (Exception ex) when (!ct.IsCancellationRequested && (IsTransient(ex)
-                    || (monitor && ex is IOException or InvalidDataException or UnauthorizedAccessException)))
+                    || (monitor && ex is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException)))
                 {
                     logger.LogError(ex, "[Index] startup indexing failed, next attempt in {Delay}", delay);
 
@@ -101,6 +107,7 @@ public partial class LibraryIndexerService(
                 await Task.Delay(delay, ct);
                 delay = delay * 2 < MaxPassRetryDelay ? delay * 2 : MaxPassRetryDelay;
             }
+            if (monitor) await MonitorLocalAsync(ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -286,7 +293,10 @@ public partial class LibraryIndexerService(
                 {
                     using var writer = new LibraryIndexerService(scopeFactory, staging, new IndexState(), libraryConfig, logger);
                     await writer.ApplyInpxAsync(next, stable, stream, fingerprint, ct);
-                    if (writer._waitingForZip.Keys.Any(stable.ContainsKey))
+                    // An INPX can list forthcoming books in an otherwise readable ZIP.
+                    // Only an unreadable archive is unsafe to publish.
+                    if (writer._waitingForZip.Keys.Any(name => stable.ContainsKey(name) &&
+                        next.LocalZips?.ContainsKey(name) != true))
                         throw new IOException("Incomplete ZIP during rebuild. Keeping the existing index.");
                     if (_config.IncludeDeleted)
                     {
