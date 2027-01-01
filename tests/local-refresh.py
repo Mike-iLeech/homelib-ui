@@ -80,25 +80,26 @@ def verify(root, url):
     inpx.write_bytes(b"partial")
     time.sleep(3)
     assert status()["ready"] and len(search()) == 2
-    write_inpx(inpx, ["Original", "Official", "Third"])
+    write_inpx(inpx, ["Original", "Official", "Third"], extra=True)
     wait_for(lambda: sorted(b["title"] for b in search()) == ["Official", "Original"])
     with ZipFile(root / "3.zip", "w") as z:
         z.writestr("3.fb2", data)
+    wait_for(lambda: status()["totalBooks"] == 3)
+    with ZipFile(root / "3.zip", "a") as z:
         z.writestr("4.fb2", data.replace(b"Standalone", b"Extra"))
-    wait_for(lambda: status()["totalBooks"] == 4)
-    assert sorted(b["title"] for b in search()) == ["Extra", "Official", "Original", "Third"]
+        z.writestr("5.fb2", data.replace(b"Standalone", b"Unlisted"))
+    wait_for(lambda: status()["totalBooks"] == 5)
+    assert sorted(b["title"] for b in search()) == ["CatalogExtra", "Official", "Original", "Third", "Unlisted"]
     assert get("/download/" + book["uid"]) == data
     before = status()["indexedAt"]
     time.sleep(3)
     assert status()["indexedAt"] == before
-    write_inpx(inpx, ["Original", "Official", "Third"], extra=True)
-    wait_for(lambda: any(b["title"] == "CatalogExtra" for b in search()))
     write_inpx(inpx, ["Original", "Official", "Updated"])
     wait_for(lambda: any(b["title"] == "Updated" for b in search()))
     assert any(b["title"] == "CatalogExtra" for b in search())
-    with ZipFile(root / "5.zip", "w") as z:
-        z.writestr("5.fb2", data)
-    wait_for(lambda: status()["totalBooks"] == 5)
+    with ZipFile(root / "6.zip", "w") as z:
+        z.writestr("6.fb2", data)
+    wait_for(lambda: status()["totalBooks"] == 6)
     print("PASS partial ZIP, ZIP-only, broken INPX, partial INPX before ZIP, stable UID, idle scan")
 
 

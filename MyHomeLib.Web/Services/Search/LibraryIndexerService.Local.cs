@@ -67,7 +67,7 @@ public partial class LibraryIndexerService
                 && (!known.StartsWith("zip:", StringComparison.Ordinal) || known == version)) continue;
             try
             {
-                await IndexZipAsync(name, version, null, true, ct);
+                await IndexZipAsync(name, version, null, false, ct);
                 stored.Archives[name] = version;
                 await PublishLocalAsync(stored, ct);
             }
@@ -112,7 +112,7 @@ public partial class LibraryIndexerService
                 using (var source = entry.Open()) await source.CopyToAsync(buffer, ct);
                 var rows = InpReader.ReadBooks(buffer.ToArray(), name)
                     .Where(book => _config.IncludeDeleted || !book.Deleted).ToList();
-                var complete = await IndexZipAsync(name, version, rows, !stored.Archives.ContainsKey(name), ct);
+                var complete = await IndexZipAsync(name, version, rows, stored.Archives.ContainsKey(name), ct);
                 foreach (var batch in rows.Select(BookDocument.From).Chunk(_config.IndexBatchSize))
                     await FlushAsync(batch, ct);
                 stored.Archives[name] = complete ? signature.Archives[name] : "pending";
@@ -150,7 +150,7 @@ public partial class LibraryIndexerService
         await PublishLocalAsync(stored, ct);
     }
 
-    private async Task<bool> IndexZipAsync(string name, string stamp, List<BookItem>? rows, bool discover, CancellationToken ct)
+    private async Task<bool> IndexZipAsync(string name, string stamp, List<BookItem>? rows, bool preserveExisting, CancellationToken ct)
     {
         var file = new FileInfo(Path.Combine(_config.ArchiveDirectory!, name));
         if (file.LinkTarget is not null || Stamp(file) != stamp) throw new IOException("Linked or changing archive.");
@@ -158,8 +158,7 @@ public partial class LibraryIndexerService
         if (zip.Entries.Count == 0) throw new InvalidDataException($"Empty archive: {name}");
         // A release can advertise some entries before their files arrive. Publish the rest.
         var complete = rows == null || rows.RemoveAll(b => zip.GetEntry($"{b.File}.{b.Ext}") == null) == 0;
-        // Never overwrite earlier catalog metadata when a later INPX omits a row.
-        if (!discover || !_config.IncludeDeleted) return complete;
+        if (!_config.IncludeDeleted) return complete;
         var listed = rows?.Select(b => $"{b.File}.{b.Ext}").ToHashSet();
         var batch = new List<BookDocument>();
         foreach (var entry in zip.Entries)
@@ -167,6 +166,12 @@ public partial class LibraryIndexerService
             ct.ThrowIfCancellationRequested();
             if (listed?.Contains(entry.Name) == true || !entry.Name.EndsWith(".fb2", StringComparison.OrdinalIgnoreCase)
                 || entry.FullName != entry.Name || entry.Name.IndexOfAny(['\\', ':']) >= 0) continue;
+            // A resumed ZIP can contain new FB2s alongside books omitted by a partial INPX.
+            if (preserveExisting)
+            {
+                var uid = BookUid.For(name, Path.GetFileNameWithoutExtension(entry.Name), entry.Name[^3..]);
+                if (await meili.GetDocumentAsync(meili.IndexUid, uid, ct) != null) continue;
+            }
             try
             {
                 batch.Add(BookDocument.From(LocalFb2.Read(entry, name)));
