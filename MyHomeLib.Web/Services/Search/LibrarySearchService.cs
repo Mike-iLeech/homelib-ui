@@ -286,7 +286,7 @@ public class LibrarySearchService(MeiliClient meili, IndexState state)
         {
             var codes = query.Genres
                 .Where(g => !string.IsNullOrWhiteSpace(g))
-                .Select(g => g == NoGenre ? "genres IS EMPTY" : $"genres = {Quote(g)}");
+                .Select(g => g.Equals(NoGenre, StringComparison.OrdinalIgnoreCase) ? "genres IS EMPTY" : $"genres = {Quote(g)}");
 
             var joined = string.Join(" OR ", codes);
             if (!string.IsNullOrEmpty(joined)) filters.Add($"({joined})");

@@ -44,6 +44,8 @@ def archive(number, titles):
     with ZipFile(root / f"{number}.zip", "w") as z:
         for i, title in enumerate(titles, number * 10):
             genres = "<genre>SF</genre><genre>sf_social</genre>" if i == 21 else "<genre>sf</genre>"
+            if i == 30:
+                genres = ""
             z.writestr(f"{i}.fb2", f"""<FictionBook xmlns="urn:fb2" xmlns:x="urn:x"><description><title-info>
 <author><first-name>Test</first-name><last-name>Writer</last-name></author>{genres}
 <book-title>{title}</book-title><lang>ru</lang><sequence name="Cycle" number="{i}"/>
@@ -145,6 +147,9 @@ def check():
     wait_for(lambda: a.api("search?shelf=feed")["total"] == 1)
     assert a.api("search?days=7")["total"] == 1
     assert a.api("search?q=fresh&order=-added")["total"] == 1
+    for route in ["search?order=genres&", "/api/search?catalog=true&"]:
+        missing = a.api(route + "genre=__NO_GENRE__")
+        assert missing["total"] == len(missing["books"]) == 1 and missing["books"][0]["title"] == "Fresh"
     assert a.api("search?author=Test%20Writer&order=title")["total"] == 4
     assert b.api("search?shelf=feed")["total"] == 0
     fresh_uid = a.api("search?shelf=feed")["books"][0]["uid"]

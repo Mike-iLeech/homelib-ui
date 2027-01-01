@@ -66,7 +66,7 @@ public partial class ShelfController
             if (!joins.Contains("JOIN details")) joins += " JOIN details d ON d.uid=b.uid";
             filters.Add($"instr(fold(d.{column}),{Bind(ShelfStore.Fold(needle))})>0");
         }
-        string Genre(string code) => code == "__no_genre__" ? "b.genres='[]'" :
+        string Genre(string code) => code.Equals("__no_genre__", StringComparison.OrdinalIgnoreCase) ? "b.genres='[]'" :
             $"EXISTS (SELECT 1 FROM json_each(b.genres) WHERE value={Bind(code)} COLLATE facet)";
         var series = Read("series");
         var excludedSeries = p["notSeries"].OfType<string>().ToArray();
