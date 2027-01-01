@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { BookFilter } from "../../composables/useServerLibrary"
+import { IS_STANDALONE } from "../../services/endpointStore"
 import { useI18nState } from "../../services/i18n"
 import TablePagination from "../molecules/TablePagination.vue"
 
@@ -10,8 +12,14 @@ defineProps<{
     visibleRange: { start: number; end: number }
     totalResults: number
     formatGenres?: (book: any) => string
+    genreLabel?: (code: string) => string
 }>()
-defineEmits<{ (e: "download", book: any): void; (e: "next-page"): void; (e: "previous-page"): void }>()
+defineEmits<{
+    (e: "download", book: any): void
+    (e: "next-page"): void
+    (e: "previous-page"): void
+    (e: "browse", filter: BookFilter): void
+}>()
 const { t } = useI18nState()
 </script>
 
@@ -47,21 +55,81 @@ const { t } = useI18nState()
                         :class="{ 'opacity-70': downloadingById[String(book.id)] }"
                         data-test="books-table-row"
                     >
-                        <td data-test="books-table-book-title">{{ book.title }}</td>
-                        <td data-test="books-table-book-authors">{{ book.authors }}</td>
-                        <td>
-                            <span v-if="book.series"
-                                >{{ book.series }}<span v-if="book.seriesNo"> #{{ book.seriesNo }}</span></span
+                        <td
+                            class="min-w-40"
+                            data-test="books-table-book-title"
+                        >
+                            {{ book.title }}
+                        </td>
+                        <td
+                            class="w-1/4 min-w-52"
+                            data-test="books-table-book-authors"
+                        >
+                            <template v-if="!IS_STANDALONE && book.authorList?.length">
+                                <template
+                                    v-for="(author, i) in book.authorList"
+                                    :key="i"
+                                >
+                                    <span v-if="i">, </span>
+                                    <button
+                                        class="facet"
+                                        type="button"
+                                        @click="$emit('browse', { field: 'author', value: author })"
+                                    >
+                                        {{ author }}
+                                    </button>
+                                </template>
+                            </template>
+                            <template v-else>{{ book.authors || "—" }}</template>
+                        </td>
+                        <td
+                            class="w-1/6 min-w-40"
+                            data-test="books-table-book-series"
+                        >
+                            <component
+                                :is="IS_STANDALONE ? 'span' : 'button'"
+                                v-if="book.series"
+                                :class="{ facet: !IS_STANDALONE }"
+                                @click="!IS_STANDALONE && $emit('browse', { field: 'series', value: book.series })"
                             >
+                                {{ book.series }}<span v-if="book.seriesNo"> #{{ book.seriesNo }}</span>
+                            </component>
                             <span v-else>—</span>
                         </td>
                         <td
-                            class="max-w-60 truncate"
+                            class="w-1/5 max-w-60 min-w-48"
+                            :class="{ truncate: IS_STANDALONE }"
+                            data-test="books-table-book-genres"
                             :title="formatGenres ? formatGenres(book) : book.genre || '—'"
                         >
-                            {{ formatGenres ? formatGenres(book) : book.genre || "—" }}
+                            <template v-if="genreLabel">
+                                <template
+                                    v-for="(code, i) in book.genres.length ? book.genres : ['__no_genre__']"
+                                    :key="i"
+                                >
+                                    <span v-if="i">, </span>
+                                    <button
+                                        class="facet"
+                                        type="button"
+                                        @click="$emit('browse', { field: 'genre', value: code })"
+                                    >
+                                        {{ genreLabel(code) }}
+                                    </button>
+                                </template>
+                            </template>
+                            <template v-else>{{ formatGenres ? formatGenres(book) : book.genre || "—" }}</template>
                         </td>
-                        <td>{{ book.lang || "—" }}</td>
+                        <td data-test="books-table-book-lang">
+                            <button
+                                v-if="!IS_STANDALONE && book.lang"
+                                class="facet"
+                                type="button"
+                                @click="$emit('browse', { field: 'lang', value: book.lang })"
+                            >
+                                {{ book.lang }}
+                            </button>
+                            <template v-else>{{ book.lang || "—" }}</template>
+                        </td>
                         <td class="text-base-content/60 text-xs whitespace-nowrap">{{ book.date || "—" }}</td>
                         <td>
                             <button
@@ -100,3 +168,19 @@ const { t } = useI18nState()
         />
     </section>
 </template>
+
+<style scoped>
+.facet {
+    display: inline;
+    cursor: pointer;
+    text-align: left;
+    overflow-wrap: anywhere;
+    text-decoration: underline dotted color-mix(in srgb, currentColor 35%, transparent);
+    text-underline-offset: 0.2em;
+}
+.facet:hover,
+.facet:focus-visible {
+    color: color-mix(in srgb, var(--color-primary) 40%, currentColor);
+    text-decoration: underline;
+}
+</style>

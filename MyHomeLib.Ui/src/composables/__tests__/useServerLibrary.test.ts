@@ -80,6 +80,59 @@ it("resets the page, combines filters and discards late results", async () => {
     expect(state.totalFilteredBooks.value).toBe(2)
 })
 
+it.each([
+    ["author", "Анна О'Нил"],
+    ["series", "Мир & космос #1"],
+    ["genre", "sf_social"],
+    ["genre", "__no_genre__"],
+    ["lang", "ru"],
+] as const)("browses only the clicked %s from page one and keeps the filter when paging", async (field, value) => {
+    request
+        .mockResolvedValueOnce(Response.json({ ready: true }))
+        .mockImplementation(() => Promise.resolve(Response.json(page)))
+    await state.bootstrap()
+    state.searchTerm.value = "old lang:en"
+    state.toggleGenreFilter("history")
+    state.selectedYearFrom.value = 2000
+    state.selectedYearTo.value = 2025
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(220)
+    request.mockResolvedValueOnce(Response.json({ ...page, page: 2 }))
+    await state.nextPage()
+    expect(state.currentPage.value).toBe(2)
+    const params = () => Object.fromEntries(new URL(request.mock.calls.at(-1)![0], "http://localhost").searchParams)
+    state.browse({ field, value })
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(params()).toEqual({ catalog: "true", page: "1", [field]: value })
+    expect(state.activeFilters.value).toEqual([{ field, value }])
+    expect(state.selectedGenres.value).toEqual(field === "genre" ? [value] : [])
+    await state.nextPage()
+    expect(params()).toEqual({ catalog: "true", page: "2", [field]: value })
+    state.removeFilter({ field, value })
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(params()).toEqual({ catalog: "true", page: "1" })
+})
+
+it("replaces a clicked language when a language is typed explicitly", async () => {
+    request
+        .mockResolvedValueOnce(Response.json({ ready: true }))
+        .mockImplementation(() => Promise.resolve(Response.json(page)))
+    await state.bootstrap()
+    state.browse({ field: "lang", value: "ru" })
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(0)
+    state.searchTerm.value = "It lang:en"
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(220)
+    expect(request.mock.calls.at(-1)![0]).toBe("/api/search?catalog=true&page=1&lang=en&q=It")
+    expect(state.activeFilters.value).toEqual([])
+    state.browse({ field: "series", value: "S" })
+    state.resetAll()
+    expect(state.activeFilters.value).toEqual([])
+})
+
 it("keeps the form usable after a failed query and sends the language separately", async () => {
     request
         .mockResolvedValueOnce(Response.json({ ready: true, totalBooks: 100 }))

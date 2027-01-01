@@ -2,23 +2,35 @@
 import { useServerLibrary } from "../composables/useServerLibrary"
 
 // Only the standalone HTML build ships the INPX parser and browser index worker.
-const useLibrary = import.meta.env.VITE_STANDALONE === "true"
-    ? (await import("../composables/useLibraryState")).useLibraryState
-    : useServerLibrary
+const useLibrary =
+    import.meta.env.VITE_STANDALONE === "true"
+        ? (await import("../composables/useLibraryState")).useLibraryState
+        : useServerLibrary
 </script>
 
 <script setup lang="ts">
 import { useLocalStorage } from "@vueuse/core"
 
-import { onMounted, watch } from "vue"
+import { onMounted, ref, watch } from "vue"
 
 import SearchBar from "../components/molecules/SearchBar.vue"
 import BooksTable from "../components/organisms/BooksTable.vue"
 import GenreSidebar from "../components/organisms/GenreSidebar.vue"
 import LibraryControls from "../components/organisms/LibraryControls.vue"
 import LibraryLoading from "../components/organisms/LibraryLoading.vue"
+import type { BookFilter } from "../composables/useServerLibrary"
+import { useI18nState } from "../services/i18n"
 
 const state = useLibrary()
+const server = "browse" in state ? state : null
+const { t } = useI18nState()
+const results = ref<HTMLElement>()
+
+function browse(filter: BookFilter) {
+    server?.browse(filter)
+    results.value?.focus({ preventScroll: true })
+    results.value?.scrollIntoView({ block: "start" })
+}
 const THEME_STORAGE_KEY = "mhl-ui-theme"
 const selectedTheme = useLocalStorage<string>(THEME_STORAGE_KEY, "light")
 const {
@@ -131,8 +143,10 @@ onMounted(() => {
             />
 
             <div
-                class="card bg-base-100 border-base-300 min-w-0 border p-4 shadow-sm"
+                ref="results"
+                class="card bg-base-100 border-base-300 min-w-0 scroll-mt-3 border p-4 shadow-sm"
                 data-test="results-card"
+                tabindex="-1"
             >
                 <SearchBar
                     v-model="searchTerm"
@@ -140,6 +154,28 @@ onMounted(() => {
                     :filtered="totalFilteredBooks"
                     :total="totalBooks"
                 />
+
+                <div
+                    v-if="server?.activeFilters.value.length"
+                    class="mb-3 flex flex-wrap gap-2"
+                >
+                    <button
+                        v-for="filter in server.activeFilters.value"
+                        :key="filter.field + filter.value"
+                        class="btn btn-sm border-primary/30 bg-primary/10 hover:bg-primary/20 text-base-content h-auto max-w-full py-1 text-left whitespace-normal"
+                        data-test="active-filter"
+                        :title="t('search.removeFilter')"
+                        type="button"
+                        @click="server.removeFilter(filter)"
+                    >
+                        <span class="min-w-0 wrap-anywhere">
+                            <span class="sr-only">{{ t("search.removeFilter") }} </span>
+                            {{ t("search." + filter.field) }} ·
+                            {{ filter.field === "genre" ? server.genreLabel(filter.value) : filter.value }}
+                        </span>
+                        <span aria-hidden="true">×</span>
+                    </button>
+                </div>
 
                 <p
                     v-if="error"
@@ -151,16 +187,18 @@ onMounted(() => {
 
                 <BooksTable
                     :aria-busy="isLoading"
-                    :inert="isLoading"
-                    :class="{ 'opacity-60': isLoading }"
                     :books="filteredBooks"
+                    :class="{ 'opacity-60': isLoading }"
                     :currentPage="currentPage"
                     data-test="books-table"
                     :downloadingById="downloadingById"
                     :formatGenres="formatBookGenres"
+                    :genreLabel="server?.genreLabel"
+                    :inert="isLoading"
                     :totalPages="totalPages"
                     :totalResults="totalFilteredBooks"
                     :visibleRange="visibleRange"
+                    @browse="browse"
                     @download="downloadBook"
                     @nextPage="nextPage"
                     @previousPage="previousPage"

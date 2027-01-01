@@ -21,6 +21,7 @@ public class SearchController(LibrarySearchService search, IndexState state) : C
         [FromQuery] int? yearFrom,
         [FromQuery] int? yearTo,
         [FromQuery] string? author,
+        [FromQuery] string? series,
         [FromQuery] int page = 1,
         [FromQuery] int size = 30,
         [FromQuery] string? sort = null,
@@ -36,6 +37,8 @@ public class SearchController(LibrarySearchService search, IndexState state) : C
             YearFrom: yearFrom,
             YearTo: yearTo,
             Author: author,
+            Series: series,
+            SeriesOrder: !string.IsNullOrWhiteSpace(series) && string.IsNullOrWhiteSpace(q) && sort == null,
             Page: page,
             PageSize: size,
             NewestFirst: string.Equals(sort, "new", StringComparison.OrdinalIgnoreCase));

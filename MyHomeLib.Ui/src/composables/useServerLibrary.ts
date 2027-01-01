@@ -4,8 +4,15 @@ import { apiClient, saveBlob } from "../services/apiClient"
 import { loadGenreLabels } from "../services/genreLabelsService"
 import { localeRef, translate as t } from "../services/i18n"
 
+export type BookFilter = { field: "author" | "series" | "genre" | "lang"; value: string }
+const languageToken = /(?:^|\s)lang:([\w-]+)(?=\s|$)/i
+
 type Book = {
     uid: string
+    authorList: string[]
+    series: string
+    seriesNo: string
+    lang: string
     genres: string[]
     archive: string
     added: string
@@ -27,6 +34,7 @@ export function useServerLibrary() {
     const status = ref<Awaited<ReturnType<typeof apiClient.status>> | null>(null)
     const page = ref<Page | null>(null)
     const searchTerm = ref("")
+    const exact = ref<BookFilter | null>(null)
     const selectedGenres = ref<string[]>([])
     const selectedYearFrom = ref<number | null>(null)
     const selectedYearTo = ref<number | null>(null)
@@ -70,6 +78,10 @@ export function useServerLibrary() {
         { immediate: true },
     )
     const label = (code: string) => (code === "__no_genre__" ? t("genres.noGenre") : (labels.value.get(code) ?? code))
+    const activeFilters = computed(() => [
+        ...(exact.value ? [exact.value] : []),
+        ...selectedGenres.value.map((value) => ({ field: "genre" as const, value })),
+    ])
     const genreFacets = computed(() =>
         Object.entries(genreCounts.value)
             .map(([genre, count]) => ({ genre, count, label: label(genre) }))
@@ -101,9 +113,10 @@ export function useServerLibrary() {
             }
 
             const params = new URLSearchParams({ catalog: "true", page: String(number) })
+            if (exact.value) params.set(exact.value.field, exact.value.value)
             // Bare language codes can be title words, e.g. "It".
             const term = searchTerm.value
-                .replace(/(?:^|\s)lang:([\w-]+)(?=\s|$)/i, (_, code: string) => {
+                .replace(languageToken, (_, code: string) => {
                     params.set("lang", code.toLowerCase())
                     return ""
                 })
@@ -142,10 +155,12 @@ export function useServerLibrary() {
         return load(1, true)
     }
 
-    watch([searchTerm, selectedGenres, selectedYearFrom, selectedYearTo], (next, prev) => {
+    watch([searchTerm, selectedGenres, selectedYearFrom, selectedYearTo, exact], (next, prev) => {
         cancel()
         isLoading.value = true
-        timer = setTimeout(() => load(), next[0] !== prev[0] ? 220 : 0)
+        const typing = next[0] !== prev[0] && next[0] !== ""
+        if (typing && exact.value?.field === "lang" && languageToken.test(next[0])) exact.value = null
+        timer = setTimeout(() => load(), typing ? 220 : 0)
     })
 
     function goToPage(number: number) {
@@ -159,6 +174,18 @@ export function useServerLibrary() {
 
     function clearYearFilter() {
         selectedYearFrom.value = selectedYearTo.value = null
+    }
+
+    function browse(filter?: BookFilter) {
+        searchTerm.value = ""
+        clearYearFilter()
+        selectedGenres.value = filter?.field === "genre" ? [filter.value] : []
+        exact.value = filter && filter.field !== "genre" ? filter : null
+    }
+
+    function removeFilter(filter: BookFilter) {
+        if (filter.field === "genre") toggleGenreFilter(filter.value)
+        else exact.value = null
     }
 
     async function downloadBook(book: Book) {
@@ -189,6 +216,10 @@ export function useServerLibrary() {
         genreFacets,
         toggleGenreFilter,
         searchTerm,
+        browse,
+        activeFilters,
+        removeFilter,
+        genreLabel: label,
         filteredBooks,
         currentPage,
         totalPages,
@@ -202,11 +233,7 @@ export function useServerLibrary() {
         formatBookGenres: (book: Book) => book.genres.map(label).join(", ") || t("genres.noGenre"),
         previousPage: () => goToPage(currentPage.value - 1),
         nextPage: () => goToPage(currentPage.value + 1),
-        resetAll: () => {
-            searchTerm.value = ""
-            selectedGenres.value = []
-            clearYearFilter()
-        },
+        resetAll: () => browse(),
         magnetHash: computed(() => status.value?.collectionVersion || "—"),
         magnetUri: "/api/status",
         hasCache: false,
