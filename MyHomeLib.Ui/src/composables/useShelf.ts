@@ -108,6 +108,8 @@ export function useShelf(catalog: Catalog) {
                 more.value = undefined
                 if (catalog.owner.value && catalog.extra.value.shelf) catalog.resetAll()
             }
+            // Collection names can also be Vue proxy keys, such as "hasOwnProperty".
+            if (next.collectionCounts) Object.freeze(next.collectionCounts)
             profile.value = next
             catalog.owner.value = next.id ?? ""
             if (!next.index.ready || next.index.checked < next.index.total) timer = window.setTimeout(refresh, 30000)
