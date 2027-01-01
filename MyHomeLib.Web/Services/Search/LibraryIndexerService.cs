@@ -155,12 +155,15 @@ public partial class LibraryIndexerService(
 
         // Serve the last good local index immediately, even if the share is still mounting.
         // Only the monitor should apply changes from files that might still be copying.
-        if (monitor && !_config.ForceReindex && recordLooksTrustworthy && stored is { Total: > 0 })
+        if (monitor && recordLooksTrustworthy && stored is { Total: > 0 })
         {
-            await meili.ApplySettingsAsync(meili.IndexUid, BookIndexSettings, ct);
             state.Ready(stored.Total, stored.CollectionTitle, stored.CollectionVersion,
                 DateTimeOffset.TryParse(stored.IndexedAt, out var at) ? at : DateTimeOffset.UtcNow);
-            return IndexOutcome.ServedExisting;
+            if (!_config.ForceReindex)
+            {
+                await meili.ApplySettingsAsync(meili.IndexUid, BookIndexSettings, ct);
+                return IndexOutcome.ServedExisting;
+            }
         }
 
         if (stored is { Total: > 0 } && documentsHeld < stored.Total)
@@ -245,17 +248,22 @@ public partial class LibraryIndexerService(
 
         // Settings are applied on every start, not just on a rebuild: changing a filterable
         // or sortable attribute must not require re-pushing 586k unchanged documents.
-        await meili.EnsureIndexAsync(meili.IndexUid, "uid", ct);
-        await meili.ApplySettingsAsync(meili.IndexUid, BookIndexSettings, ct);
+        if (!monitor || documentsHeld == 0)
+        {
+            await meili.EnsureIndexAsync(meili.IndexUid, "uid", ct);
+            await meili.ApplySettingsAsync(meili.IndexUid, BookIndexSettings, ct);
+        }
 
         if (initialFiles != null)
         {
             // Use the same ZIP validation and FB2 discovery on a cold start as on subsequent scans.
             await Task.Delay(TimeSpan.FromSeconds(_config.LocalScanSeconds), ct);
-            var stable = StableFiles(initialFiles, LocalFiles());
+            var second = LocalFiles();
+            var stable = StableFiles(initialFiles, second);
             if (!stable.Remove("")) throw new IOException("INPX changed during initial import.");
-            if (documentsHeld > 0 && (stable.Count == 0 || (stored?.LocalZips is { Count: > 0 } known
-                && UnsafeDrop(known.Count, known.Keys.Count(name => !stable.ContainsKey(name))))))
+            // Only the monitor can confirm a removal. A rebuild may not infer one from a snapshot.
+            if (documentsHeld > 0 && (stable.Count == 0 || stable.Count + 1 != initialFiles.Count ||
+                stable.Count + 1 != second.Count || stored?.LocalZips?.Keys.Any(name => !stable.ContainsKey(name)) == true))
                 throw new IOException("Local archive directory incomplete. Keeping the existing index.");
             state.Set(IndexPhase.Indexing, "Indexing local archives");
             using var stream = new MemoryStream(inpx, writable: false);
@@ -282,7 +290,7 @@ public partial class LibraryIndexerService(
                         await writer.PublishLocalAsync(next, ct);
                     }
                     var current = LocalFiles();
-                    if (next.Total == 0 || current.GetValueOrDefault("") != initialFiles[""] ||
+                    if (next.Total == 0 || current.Count != initialFiles.Count || current.GetValueOrDefault("") != initialFiles[""] ||
                         stable.Any(p => current.GetValueOrDefault(p.Key) != p.Value))
                         throw new IOException("Local library changed or empty. Keeping the existing index.");
                 }, ct);

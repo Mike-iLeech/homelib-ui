@@ -284,10 +284,26 @@ def verify_removals(folder, engine, url, image):
         wait_for(lambda: "Keeping the existing index" in docker("logs", "--tail", "60", app))
         stats = docker("exec", engine, "curl", "-fsS", "http://127.0.0.1:7700/indexes/removals/stats")
         assert json.loads(stats)["numberOfDocuments"] == 6
+        assert count() == 6 and all(books()[name] == book for name, book in original.items())
+        before = json.loads(get("/api/status"))["indexedAt"]
         (root / "1.part").replace(first)
-        wait_for(lambda: count() == 6)
+        wait_for(lambda: json.loads(get("/api/status"))["indexedAt"] != before)
+        assert count() == 6
         assert all(books()[name] == book for name, book in original.items())
     print("PASS failed replacement retained index, healthy replacement succeeded")
+
+    # Lose a known ZIP between scans while the forced rebuild is waiting for stable files.
+    with container("--network", "container:" + engine, "-v", folder + ":/library:ro",
+                   "-e", "Library__InpxPath=/library/catalog/library.inpx",
+                   "-e", "Library__ArchiveDirectory=/library/catalog", "-e", "Library__LocalScanSeconds=3",
+                   "-e", "Library__RemoveMissingArchives=true", "-e", "Library__ForceReindex=true",
+                   "-e", "Meili__IndexUid=removals", "-e", "Meili__Url=http://127.0.0.1:7700", image) as app:
+        wait_for(lambda: "collection fingerprint" in docker("logs", "--tail", "60", app))
+        first.rename(root / "1.part")
+        wait_for(lambda: "Keeping the existing index" in docker("logs", "--tail", "60", app))
+        assert count() == 6 and books()[first.name] == original[first.name]
+        (root / "1.part").replace(first)
+    print("PASS existing search stays available across missing ZIP during forced rebuild")
 
 
 if __name__ == "__main__":

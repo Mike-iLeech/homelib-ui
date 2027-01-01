@@ -35,6 +35,8 @@ public class IndexState
     {
         lock (_gate)
         {
+            // A rebuild runs on a separate index while the live one continues serving.
+            if (IsReady) return;
             Phase = phase;
             Message = message;
             Percent = Math.Clamp(percent, 0, 100);

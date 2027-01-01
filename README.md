@@ -171,7 +171,11 @@ Library__InpxPath="D:\books\flibusta_fb2_local.inpx"
 Сервер проверяет отсутствие файлов по отдельности, открывает INPX и другой известный ZIP.
 Ошибка доступа, пустая папка или пропажа более 10% известных архивов сбрасывает отсчёт.
 В небольшой коллекции допускается удаление одного ZIP. Последний архив и последние книги
-автоматически не удаляются. Для намеренной массовой очистки нужна отдельная пересборка.
+автоматически не удаляются. Массовое удаление требует отдельного обслуживания.
+
+При пересборке существующей коллекции в режиме опроса сервер сначала строит временный
+индекс. Нужен запас дискового пространства под вторую копию. При потере известных ZIP
+переключение откладывается. Совместимый старый индекс продолжает обслуживать поиск.
 
 ### Индексация из командной строки
 
@@ -549,7 +553,10 @@ directory stays read-only. Restoring a ZIP triggers import even if its timestamp
 Each check confirms individual file absence and opens the INPX and another known ZIP.
 Access errors, an empty directory or loss of more than 10% of known archives reset the
 counter. Small collections allow one removal. Automatic removal never drops the last
-archive or empties the index. Use a separate rebuild for intentional bulk removals.
+archive or empties the index. Bulk removals require separate maintenance.
+
+Rebuilding a nonempty collection in polling mode requires disk space for a second copy.
+Missing known ZIPs defer the swap. A compatible live index stays searchable during retries.
 
 ### Indexing from the command line
 
