@@ -42,8 +42,9 @@ class Client:
 def archive(number, titles):
     with ZipFile(root / f"{number}.zip", "w") as z:
         for i, title in enumerate(titles, number * 10):
+            genres = "<genre>SF</genre><genre>sf_social</genre>" if i == 21 else "<genre>sf</genre>"
             z.writestr(f"{i}.fb2", f"""<FictionBook xmlns="urn:fb2" xmlns:x="urn:x"><description><title-info>
-<author><first-name>Test</first-name><last-name>Writer</last-name></author><genre>sf</genre>
+<author><first-name>Test</first-name><last-name>Writer</last-name></author>{genres}
 <book-title>{title}</book-title><lang>ru</lang><sequence name="Cycle" number="{i}"/>
 <annotation><p>Зелёный космос</p></annotation><translator><last-name>Петров</last-name></translator>
 <coverpage><image x:href="#a"/></coverpage></title-info><publish-info><publisher>Мир</publisher>
@@ -56,7 +57,9 @@ def check():
     result = a.api("search?order=-title&lang=ru")
     assert result["total"] == 3 and result["books"][0]["title"] == "Zero", result
     grouped = a.api("search?unique=1&lang=ru")
-    assert grouped["total"] == 2 and grouped["genreCounts"]["sf"] == 2
+    assert grouped["total"] == 2 and grouped["genreCounts"] == {"sf": 2, "sf_social": 1}
+    for genre, count in grouped["genreCounts"].items():
+        assert a.api("search?unique=1&lang=ru&genre=" + genre)["total"] == count
     uid = result["books"][-1]["uid"]
     assert a.api("search?work=" + uid)["total"] == 2
     assert a.api("search?notGenre=sf")["total"] == 0

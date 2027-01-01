@@ -87,7 +87,7 @@ public partial class ShelfController
         if (int.TryParse(Read("yearTo"), out var to)) filters.Add("b.added<=" + Bind($"{to:D4}-12-31") + " AND b.added<>''");
         if (Read("work") != "") filters.Add("b.work=(SELECT work FROM books WHERE uid=" + Bind(Read("work")) + ")");
         var grouped = Read("unique") == "1";
-        var genres = new Dictionary<string, int>();
+        var genres = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         List<string> ids;
         long total;
         await Queries.WaitAsync(ct);
@@ -137,9 +137,9 @@ public partial class ShelfController
                 {
                     // Count a work once per genre, including a genre present only on a
                     // hidden edition. Selecting that genre can surface that edition.
-                    using var counts = db.Sql("SELECT coalesce(g.value,'__no_genre__'),count(DISTINCT b.work)"
+                    using var counts = db.Sql("SELECT coalesce(lower(g.value),'__no_genre__'),count(DISTINCT b.work)"
                         + source.Replace(" WHERE ", " LEFT JOIN json_each(b.genres) g ON true WHERE ")
-                        + where + " GROUP BY g.value", values.ToArray());
+                        + where + " GROUP BY g.value COLLATE facet", values.ToArray());
                     genres = counts.Rows(r => (r.GetString(0), r.GetInt32(1))).ToDictionary();
                 }
                 else if (unfiltered)
@@ -150,7 +150,7 @@ public partial class ShelfController
                     foreach (var (list, count) in counts.Rows(r => (r.GetString(0), r.GetInt32(1))))
                     {
                         var codes = JsonSerializer.Deserialize<string[]>(list)!;
-                        foreach (var code in codes.Length == 0 ? ["__no_genre__"] : codes)
+                        foreach (var code in codes.Length == 0 ? ["__no_genre__"] : codes.Distinct(StringComparer.OrdinalIgnoreCase))
                             genres[code] = genres.GetValueOrDefault(code) + count;
                     }
                 }
