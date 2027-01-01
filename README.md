@@ -18,7 +18,7 @@ cd homelib-ui
 python3 install.py
 ```
 
-Откройте одноразовую ссылку из терминала на этом компьютере в течение 15 минут. Укажите папку и создайте администратора. Если путь уже известен, передайте его в команде установки. Тогда мастер попросит только имя и пароль администратора.
+Откройте одноразовую ссылку из терминала на этом компьютере в течение 15 минут. Укажите папку и создайте администратора. Если путь уже известен, передайте его в команде установки. Тогда мастер пропустит ввод пути и предложит параметры доступа для сетевой папки.
 
 ```bash
 # Пример для локальной папки
@@ -29,7 +29,8 @@ python3 install.py --terminal --library '//NAS/Books/Flibusta'
 ```
 
 - По SSH удобнее запустить `python3 install.py --terminal`. Без параметра `--library` установщик спросит путь. Для браузерного мастера подключитесь командой `ssh -L 5081:127.0.0.1:5081 user@server` и откройте ссылку на своём компьютере. Мастер слушает только адрес 127.0.0.1 и закрывается после настройки.
-- Путь относится к серверу Docker. Поддерживаются пути вида `\\NAS\Books` и `//NAS/Books` с гостевым доступом SMB 3.1.1. Для SMB с паролем, NFS или другой версии SMB сначала смонтируйте ресурс на сервере и укажите точку монтирования. Приложение получает библиотеку только для чтения.
+- Путь относится к серверу Docker. Поддерживаются пути вида `\\NAS\Books` и `//NAS/Books` по SMB 3.1.1. Папка подключается только для чтения. Для гостевого доступа оставьте флажок снятым. Для защищённой папки включите **Использовать логин и пароль SMB** и введите логин (можно `ДОМЕН\логин`) и пароль от шары. В терминале нажмите Enter вместо логина для гостевого доступа. Пароль вводится скрыто.
+- Для SMB заведите отдельную учётную запись с правом чтения. Установщик передаёт пароль через стандартный ввод. Docker хранит его в параметрах тома `<проект>_books`, доступных администраторам Docker. В `compose.json` сохраняется только ссылка на этот том. Сохраните том при обновлении. Используйте стабильный IPv4 сервера. Для NFS, других версий SMB и логинов или паролей с запятыми сначала смонтируйте ресурс на сервере и укажите точку монтирования.
 - После запуска зайдите на `http://адрес-сервера:5080/`. Первая проверка стабильности архивов занимает минуту, затем начинается индексация. Изменения отслеживаются автоматически. Администратор видит в профиле число учётных записей. Самостоятельная регистрация читателей остаётся открытой. Каталог и скачивание доступны без входа. Используйте доверенную сеть или настройте защищённый доступ через HTTPS.
 - Для обновления этой установки обновите исходники и снова выполните `python3 install.py`. Папка `.homelib` содержит конфигурацию и ключ поиска. Сохраняйте её и тома Docker `shelf` (учётные записи и полки) и `search` (индекс). Если том учётных записей утерян, установщик прервёт обновление до его восстановления. Не публикуйте конфигурацию. Команда `docker compose -f .homelib/compose.json ps` покажет состояние сервисов.
 - Это отдельная установка на свободном порту 5080. Она не переносит существующие данные из вручную настроенного Compose и не назначает администратором первого зарегистрировавшегося пользователя.
@@ -455,7 +456,7 @@ A self-hosted web application for searching and downloading books from the [Flib
 
 On a Linux host with local Docker Engine, Compose v2+, Git and Python 3.10+, clone the `feature/hp-library` branch of `Mike-iLeech/homelib-ui`. Run `python3 install.py` and open the one-time loopback link, or use `python3 install.py --terminal` over SSH. Optionally add `--library /srv/books` or `--library '//NAS/Books'` to skip the path prompt. Create the administrator before opening the site on port 5080.
 
-The read-only folder needs one INPX and FB2 ZIPs. Direct SMB 3.1.1 access uses guest permissions. Mount authenticated shares on the host first. Use a trusted network, as the catalog and downloads are public. Keep `.homelib` and the Docker volumes. Rerun the same installer without arguments after updating the sources. The torrent configuration below is separate.
+The read-only folder needs one INPX and FB2 ZIPs. SMB 3.1.1 supports guest access or a separate username (optionally `DOMAIN\user`) and password. Docker administrators can see credentials in the external volume options. Keep that volume and use a stable server IP. If the credentials contain commas, mount the share on the host first. Use a trusted network, as the catalog and downloads are public. Keep `.homelib` and the Docker volumes. Rerun the same installer without arguments after updating the sources. The torrent configuration below is separate.
 
 ## How the BitTorrent version works
 

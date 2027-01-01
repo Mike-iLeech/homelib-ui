@@ -18,12 +18,30 @@ CONFIG = ROOT / ".homelib" / "compose.json"
 IMAGE = "myhomelib-local:fork"
 
 
-def library_mount(path, volumes):
+def is_share(path):
+    return bool(path and path.strip().startswith(("//", "\\\\")))
+
+
+def smb_options(user, password):
+    if not user and not password:
+        return "username=guest"
+    if not user.strip() or not password:
+        raise ValueError("Для доступа по SMB заполните логин и пароль.")
+    if any(c == "," or ord(c) < 32 for c in user + password):
+        raise ValueError("Логин и пароль SMB не должны содержать запятые или управляющие символы.")
+    domain, sep, login = user.strip().rpartition("\\")
+    if sep and (not domain or not login or "\\" in domain):
+        raise ValueError(r"Укажите логин SMB или ДОМЕН\логин.")
+    return (f"domain={domain}," if domain else "") + f"username={login},password={password}"
+
+
+def library_mount(path, volumes, smb_user="", smb_password=""):
     path = path.strip()
     if not path or any(ord(c) < 32 for c in path):
         raise ValueError("Укажите папку с библиотекой.")
     mount = dict(target="/library", read_only=True)
-    if path.startswith(("//", "\\\\")):
+    if is_share(path):
+        auth = smb_options(smb_user, smb_password)
         parts = path.replace("\\", "/").rstrip("/")[2:].split("/")
         host = parts[0]
         if (len(parts) < 2 or not re.fullmatch(r"[a-zA-Z0-9._-]+", host)
@@ -35,24 +53,50 @@ def library_mount(path, volumes):
             raise ValueError("Сервер SMB не найден. Проверьте имя или укажите IPv4.") from None
         volumes["books"] = dict(driver="local", driver_opts=dict(
             type="cifs", device="//" + "/".join(parts),
-            o=f"ro,nosuid,nodev,noexec,ip={ip},vers=3.1.1,username=guest"))
+            o=f"ro,nosuid,nodev,noexec,ip={ip},vers=3.1.1,{auth}"))
         return dict(mount, type="volume", source="books", volume=dict(nocopy=True))
+    if smb_user or smb_password:
+        raise ValueError("Учётные данные SMB можно указать только для сетевой папки.")
     folder = Path(path)
     if not folder.is_absolute() or not folder.is_dir() or folder.resolve() == Path("/"):
         raise ValueError("Укажите полный путь к существующей папке на сервере.")
     return dict(mount, type="bind", source=str(folder.resolve()), bind=dict(create_host_path=False))
 
 
+def compose_json(project):
+    return json.dumps(project, indent=2).replace("$", "$$")
+
+
 def compose(config, *args, **kwargs):
-    return subprocess.run(["docker", "compose", "--env-file", "/dev/null", "-p",
-                           json.loads(config.read_text())["name"], "-f", str(config), *args],
-                          check=True, **kwargs)
+    if isinstance(config, dict):
+        project = config
+        config = "-"
+        kwargs.update(input=compose_json(project).encode(), stdout=subprocess.DEVNULL)
+    else:
+        project = json.loads(config.read_text())
+    # A failed CIFS mount can include the driver options in Docker's error output.
+    private = project["volumes"].get("books", {}).get("external") or config == "-"
+    if private:
+        if kwargs.pop("capture_output", False):
+            kwargs["stdout"] = subprocess.PIPE
+        kwargs["stderr"] = subprocess.DEVNULL
+    try:
+        return subprocess.run(["docker", "compose", "--env-file", "/dev/null", "-p",
+                               project["name"], "-f", str(config), *args], check=True, **kwargs)
+    except subprocess.CalledProcessError:
+        if private:
+            if "setup" in args:
+                raise ValueError("Проверьте доступ к библиотеке, один INPX и ZIP с FB2 в сетевой папке.") from None
+            if "down" in args:
+                raise ValueError(f"Не удалось убрать временный проект {project['name']}. Проверьте Docker.") from None
+            raise ValueError("Не удалось подключить сетевую папку. Проверьте Docker, путь, логин и пароль SMB.") from None
+        raise
 
 
-def configure(path, name, password, repeat, port="5080"):
+def configure(path, name, password, repeat, port="5080", *, smb_user="", smb_password=""):
     if CONFIG.parent.exists():
         raise ValueError("Настройки уже существуют. Повторите запуск без параметров.")
-    if not all(isinstance(s, str) for s in (path, name, password, repeat)):
+    if not all(isinstance(s, str) for s in (path, name, password, repeat, smb_user, smb_password)):
         raise ValueError("Проверьте поля формы.")
     name = name.strip()
     # Match the login validator's UTF-16 letter and decimal-digit classes.
@@ -64,7 +108,7 @@ def configure(path, name, password, repeat, port="5080"):
 
     key = secrets.token_hex(32)
     volumes = {"shelf": {}, "search": {}}
-    mount = library_mount(path, volumes)
+    mount = library_mount(path, volumes, smb_user, smb_password)
     env = dict(Library__ArchiveDirectory="/library", Library__ShelfPath="/data",
                Library__LocalScanSeconds="60", Library__RemoveMissingArchives="true",
                Meili__Url="http://meilisearch:7700", Meili__ApiKey=key)
@@ -81,23 +125,27 @@ def configure(path, name, password, repeat, port="5080"):
     with tempfile.TemporaryDirectory(prefix=".homelib-", dir=ROOT) as folder:
         config = Path(folder) / CONFIG.name
 
-        def save():
-            config.write_text(json.dumps(project, indent=2).replace("$", "$$"), encoding="utf-8")
-
-        save()
         try:
+            if smb_user:
+                # Send driver options on stdin once. Only the external volume name goes to disk here.
+                compose(project, "run", "--rm", "--no-deps", "-T", "--entrypoint", "/bin/true", "app")
+                volumes["books"] = dict(external=True, name=project["name"] + "_books")
+            config.write_text(compose_json(project), encoding="utf-8")
             result = compose(config, "run", "--rm", "--no-deps", "-T", "app", "setup",
                              input=json.dumps([name, password]), text=True, stdout=subprocess.PIPE)
             index = result.stdout.strip()
             if not index.startswith("/library/") or not index.lower().endswith(".inpx"):
                 raise ValueError("Не удалось определить путь к INPX.")
             env["Library__InpxPath"] = index
-            save()
+            config.write_text(compose_json(project), encoding="utf-8")
             compose(config, "config", "-q")
             Path(folder).rename(CONFIG.parent)
         except BaseException:
             # Only this attempt owns this randomly named project. Never remove an installed volume.
-            if config.exists():
+            if smb_user:
+                volumes["books"] = {}
+                compose(project, "down", "--volumes", "--remove-orphans")
+            elif config.exists():
                 compose(config, "down", "--volumes")
             raise
 
@@ -107,6 +155,7 @@ def wizard(path):
     address = "127.0.0.1:5081"
     page = (ROOT / "setup.html").read_text(encoding="utf-8")
     page = page.replace("<!--library-->", "hidden disabled" if path else "")
+    page = page.replace("<!--network-->", "true" if is_share(path) else "false")
     done = False
 
     class Setup(BaseHTTPRequestHandler):
@@ -137,7 +186,8 @@ def wizard(path):
                 if not 0 < size <= 16384:
                     return self.reply(400, "Проверьте длину полей.")
                 data = json.loads(self.rfile.read(size))
-                configure(path or data["path"], data["name"], data["password"], data["repeat"])
+                configure(path or data["path"], data["name"], data["password"], data["repeat"],
+                          smb_user=data.get("smb_user", ""), smb_password=data.get("smb_password", ""))
             except (KeyError, TypeError, json.JSONDecodeError, UnicodeError):
                 return self.reply(400, "Проверьте поля формы.")
             except ValueError as ex:
@@ -183,8 +233,15 @@ def main():
     subprocess.run(["docker", "build", "-t", IMAGE, str(ROOT)], check=True)
     if not CONFIG.exists():
         if args.terminal:
-            configure(args.library or input("Папка библиотеки: "), input("Имя администратора: "),
-                      getpass.getpass("Пароль (10–128 символов): "), getpass.getpass("Повторите пароль: "))
+            path = args.library or input("Папка библиотеки: ")
+            user = secret = ""
+            if is_share(path):
+                print("Администраторы Docker могут видеть пароль SMB в параметрах тома.")
+                user = input("Логин SMB (Enter для гостевого доступа): ").strip()
+                if user:
+                    secret = getpass.getpass("Пароль SMB: ")
+            configure(path, input("Имя администратора: "), getpass.getpass("Пароль администратора (10–128 символов): "),
+                      getpass.getpass("Повторите пароль администратора: "), smb_user=user, smb_password=secret)
         else:
             wizard(args.library)
     compose(CONFIG, "up", "-d")

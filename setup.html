@@ -5,6 +5,7 @@
 <title>Первый запуск · MyHomeLib</title>
 <style>
     * { box-sizing: border-box }
+    [hidden] { display: none !important }
     body { margin: 0; background: #171d23; color: #e6edf7; font: 16px/1.5 system-ui, sans-serif }
     main { width: min(94%, 31rem); margin: 5vh auto; padding: clamp(20px,5vw,36px);
         background: #202730; border: 1px solid #353d49; border-radius: 18px }
@@ -18,6 +19,9 @@
     small { display: block; color: #b6c2d0; margin-top: .25rem }
     button { margin-top: 1.5rem; border: none; background: #6051de; font-weight: 600; cursor: pointer }
     button:disabled { opacity: .65; cursor: wait }
+    .toggle { display: flex; align-items: center; gap: .55rem }
+    .toggle input { width: 1.15rem; height: 1.15rem; margin: 0; accent-color: #8175ff }
+    #share { border-bottom: 1px solid #394554; padding-bottom: 1rem }
     [role=alert] { color: #ffb9b9; margin-top: 1rem }
 </style>
 <main>
@@ -28,7 +32,23 @@
             <label>Папка библиотеки
                 <input name="path" placeholder="/srv/books или \\NAS\Books" required aria-describedby="hint">
             </label>
-            <small id="hint">Один INPX и ZIP-архивы с FB2. Для сетевого пути нужен гостевой доступ SMB. Книги подключаются только для чтения.</small>
+            <small id="hint">Один INPX и ZIP-архивы с FB2. Книги подключаются только для чтения.</small>
+        </fieldset>
+        <fieldset id="share" data-network="<!--network-->" hidden disabled>
+            <label class="toggle">
+                <input type="checkbox" id="auth" aria-controls="credentials">
+                Использовать логин и пароль SMB
+            </label>
+            <small id="guest">Без логина используется гостевой доступ SMB.</small>
+            <fieldset id="credentials" hidden disabled>
+                <label>Логин SMB
+                    <input name="smb_user" autocomplete="section-share username" placeholder="читатель или ДОМЕН\читатель" required>
+                </label>
+                <label>Пароль SMB
+                    <input name="smb_password" type="password" autocomplete="section-share current-password" required>
+                </label>
+                <small>Используйте отдельную учётную запись с правом чтения. Администраторы Docker могут видеть пароль в параметрах тома. Запятые в логине и пароле SMB не поддерживаются.</small>
+            </fieldset>
         </fieldset>
         <label>Имя администратора
             <input name="name" autocomplete="username" minlength="3" maxlength="32" required>
@@ -52,6 +72,24 @@
     const button = form.querySelector("button")
     const error = form.querySelector("[role=alert]")
     const statusBox = document.querySelector("[role=status]")
+    const path = form.elements.path
+    const share = document.querySelector("#share")
+    const auth = document.querySelector("#auth")
+    const credentials = document.querySelector("#credentials")
+    function updateAccess() {
+        const network = share.dataset.network === "true" || /^(\/\/|\\\\)/.test(path.value.trim())
+        share.hidden = share.disabled = !network
+        if (!network) auth.checked = false
+        credentials.hidden = credentials.disabled = !auth.checked
+        document.querySelector("#guest").hidden = auth.checked
+        if (!auth.checked) {
+            form.elements.smb_user.value = ""
+            form.elements.smb_password.value = ""
+        }
+    }
+    path.addEventListener("input", updateAccess)
+    auth.addEventListener("change", updateAccess)
+    updateAccess()
     if (!token) {
         error.textContent = "Откройте одноразовую ссылку из терминала."
         button.disabled = true
