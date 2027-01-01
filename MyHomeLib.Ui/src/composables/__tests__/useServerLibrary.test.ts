@@ -313,6 +313,27 @@ it("round-trips an ordered multi-filter link including exclusions and Unicode", 
     expect(state.extra.value).toEqual({})
 })
 
+it.each([401, 503])("resumes a bookmarked shelf on its original page after %i", async (code) => {
+    request
+        .mockResolvedValueOnce(Response.json({ ready: true }))
+        .mockResolvedValueOnce(new Response(null, { status: code }))
+        .mockImplementation((url: string) =>
+            Promise.resolve(
+                Response.json({ ...page, page: Number(new URL(url, "http://localhost").searchParams.get("page")) }),
+            ),
+        )
+    await state.openQuery("shelf=favorites&order=title&page=2")
+    expect(state.error.value).toBeTruthy()
+    if (code === 401) {
+        state.owner.value = "owner"
+        await state.reload()
+    } else await vi.advanceTimersByTimeAsync(5000)
+    expect(state.error.value).toBe("")
+    expect(state.currentPage.value).toBe(2)
+    expect(state.availableYearRange.value).toEqual({ min: 2008, max: 2025 })
+    expect(state.extra.value).toEqual({ shelf: "favorites", order: "title" })
+})
+
 it("replaces a clicked language when a language is typed explicitly", async () => {
     request
         .mockResolvedValueOnce(Response.json({ ready: true }))

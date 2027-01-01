@@ -164,4 +164,12 @@ with TemporaryDirectory() as folder, container("-p", "127.0.0.1::8080", "-e", "M
     with container(*filtered):
         wait_for(lambda: guest.api("profile")["index"]["ready"])
         assert guest.api("search?order=title")["total"] == 1
-    print("PASS filtered withdrawal, restoration, partial INPX and restart with the same shelf")
+        # A missing entry leaves the signature pending across both changes.
+        for surname in ("First", "Second"):
+            def pending_row(number):
+                return chr(4).join([surname + ",Author", "sf", "Title", "", "", str(number),
+                                    "100", str(number), "0", "fb2", "2026-01-01", "en"])
+            with ZipFile(root / "library.inpx", "w") as z:
+                z.writestr("1.inp", pending_row(1) + chr(10) + pending_row(99))
+            wait_for(lambda: guest.api("search?order=title&author=Author%20" + surname)["total"] == 1)
+    print("PASS filtered withdrawal, restoration, partial INPX updates and restart with the same shelf")

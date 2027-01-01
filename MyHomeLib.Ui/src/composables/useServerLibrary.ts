@@ -51,6 +51,7 @@ export function useServerLibrary() {
     const error = ref("")
     const isLoading = ref(false)
     let request: AbortController | undefined
+    let pendingPage: number | undefined
     let timer: ReturnType<typeof setTimeout>
 
     const totalBooks = computed(() => status.value?.totalBooks ?? 0)
@@ -95,6 +96,7 @@ export function useServerLibrary() {
     )
 
     function cancel() {
+        pendingPage = undefined
         clearTimeout(timer)
         request?.abort()
     }
@@ -177,7 +179,7 @@ export function useServerLibrary() {
             } else if (number === 1 || restoring) {
                 genreCounts.value = result.genreCounts
             }
-            if (checkStatus) {
+            if (checkStatus || (!availableYearRange.value && restoring)) {
                 // A reload can start on a filtered page. Keep the range collection-wide.
                 const bounds: Page = restoring
                     ? await apiClient.search(new URLSearchParams("catalog=true&page=1&size=1"), signal)
@@ -194,8 +196,11 @@ export function useServerLibrary() {
                 await nextTick()
                 if (!signal.aborted) navigation?.restoreScroll()
             }
-        } catch {
+        } catch (reason) {
             if (!signal.aborted) {
+                const code = reason instanceof Error && "status" in reason ? reason.status : undefined
+                if (code === 401 || code === 503) pendingPage = number
+                if (code === 503 && status.value?.ready) timer = setTimeout(() => load(number, false, true), 5000)
                 if (!page.value && status.value?.ready && restoring) {
                     page.value = {
                         books: [],
@@ -322,7 +327,7 @@ export function useServerLibrary() {
             navigation?.visit(saved, false)
             return restore(saved)
         },
-        reload: () => load(currentPage.value, false, true),
+        reload: () => load(pendingPage ?? currentPage.value, false, true),
         isReady,
         isLoading,
         error,

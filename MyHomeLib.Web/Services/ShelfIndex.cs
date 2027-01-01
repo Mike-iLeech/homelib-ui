@@ -58,7 +58,9 @@ public sealed class ShelfIndex(ShelfStore store, IndexState state, MeiliClient m
         {
             if (version is "removing" or "importing") continue;
             var stamp = version + "|" + index.Archives.GetValueOrDefault(archive) + (filtered ? "|filtered" : "");
-            var unchanged = sources.GetValueOrDefault(archive) == stamp;
+            // A partial INPX can edit existing rows before the last FB2 arrives.
+            var unchanged = index.Archives.GetValueOrDefault(archive) != "pending"
+                && sources.GetValueOrDefault(archive) == stamp;
             if (unchanged && !reconcile) continue;
             var query = new MeiliSearchRequest
             {

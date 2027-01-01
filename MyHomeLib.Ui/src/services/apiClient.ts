@@ -122,7 +122,8 @@ export const apiClient = {
             signal,
             headers: owner ? { "X-Shelf": owner } : {},
         })
-        if (!response.ok) throw new Error(`Search failed with ${response.status}`)
+        if (!response.ok)
+            throw Object.assign(new Error(`Search failed with ${response.status}`), { status: response.status })
         return response.json()
     },
 
