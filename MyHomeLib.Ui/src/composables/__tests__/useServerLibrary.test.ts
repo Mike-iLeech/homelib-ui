@@ -418,6 +418,25 @@ it("inverts a selected filter, preserves other exclusions and resets genres inde
     expect(state.query()).toBe("order=title")
 })
 
+it("treats a book genre and its lowercase grouped facet as one selection", async () => {
+    request
+        .mockResolvedValueOnce(Response.json({ ready: true }))
+        .mockImplementation(() => Promise.resolve(Response.json(page)))
+    await state.bootstrap()
+    state.browse({ field: "genre", value: "SF" })
+    state.update({ unique: "1" })
+    await nextTick()
+    state.toggleGenreFilter("sf")
+    expect(state.selectedGenres.value).toEqual([])
+    state.toggleGenreFilter("sf")
+    state.browse({ field: "genre", value: "SF", exclude: true }, true)
+    expect(state.selectedGenres.value).toEqual([])
+    expect(state.activeFilters.value).toEqual([{ field: "genre", value: "SF", exclude: true }])
+    await state.openQuery("genre=SF&genre=sf&unique=1")
+    state.browse({ field: "genre", value: "sf", exclude: true }, true)
+    expect(state.query()).toBe("notGenre=sf&unique=1")
+})
+
 it("round-trips an ordered multi-filter link including exclusions and Unicode", async () => {
     request
         .mockResolvedValueOnce(Response.json({ ready: true }))

@@ -288,11 +288,14 @@ export function useServerLibrary(home = false) {
 
     function toggleGenreFilter(code: string) {
         const selected = selectedGenres.value
-        if (!selected.includes(code))
-            exact.value = exact.value.filter(
-                (f) => !(f.exclude && f.field === "genre" && f.value.toLowerCase() === code.toLowerCase()),
-            )
-        selectedGenres.value = selected.includes(code) ? selected.filter((g) => g !== code) : [...selected, code]
+        const key = code.toLowerCase()
+        const remaining = selected.filter((g) => g.toLowerCase() !== key)
+        if (remaining.length !== selected.length) {
+            selectedGenres.value = remaining
+            return
+        }
+        exact.value = exact.value.filter((f) => !(f.exclude && f.field === "genre" && f.value.toLowerCase() === key))
+        selectedGenres.value = [...selected, code]
     }
 
     function clearYearFilter() {
@@ -339,7 +342,10 @@ export function useServerLibrary(home = false) {
 
     function removeFilter(filter: BookFilter) {
         if (filter.field === "genre" && !filter.exclude) toggleGenreFilter(filter.value)
-        else exact.value = exact.value.filter((f) => f.field !== filter.field || f.value !== filter.value)
+        else
+            exact.value = exact.value.filter(
+                (f) => f.field !== filter.field || f.value.toLowerCase() !== filter.value.toLowerCase(),
+            )
     }
 
     async function downloadBook(book: Book) {

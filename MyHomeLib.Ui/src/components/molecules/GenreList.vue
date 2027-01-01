@@ -72,7 +72,7 @@ const { t } = useI18nState()
                         @click="$emit('toggle', item.genre)"
                     >
                         <input
-                            :checked="selectedGenres.includes(item.genre)"
+                            :checked="selectedGenres.some((code) => code.toLowerCase() === item.genre.toLowerCase())"
                             class="checkbox checkbox-sm"
                             data-test="genre-list-item-checkbox"
                             type="checkbox"
