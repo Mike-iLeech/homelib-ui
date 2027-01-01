@@ -57,7 +57,7 @@ function summary(uid: string) {
 function facet(field: BookFilter["field"], value: string) {
     return {
         href: "?" + new URLSearchParams({ [field]: value }),
-        title: t("search.addFilter"),
+        title: t("search.addFilter") + (props.shelf?.profile?.index.ready ? `\n${t("search.excludeFilter")}` : ""),
         onClick(event: MouseEvent) {
             if (
                 event.button !== 0 ||
