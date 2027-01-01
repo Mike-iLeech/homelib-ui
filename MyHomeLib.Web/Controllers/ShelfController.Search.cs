@@ -44,7 +44,7 @@ public partial class ShelfController
 
         if (shelf == "feed")
         {
-            filters.Add($"b.arrived>0 AND EXISTS (SELECT 1 FROM follows f JOIN json_each(b.people) j ON j.value=f.author WHERE f.owner={Bind(Owner)} AND b.arrived>f.since)");
+            filters.Add($"b.arrived>0 AND EXISTS (SELECT 1 FROM follows f JOIN json_each(b.people) j ON j.value=f.author COLLATE facet WHERE f.owner={Bind(Owner)} AND b.arrived>f.since)");
         }
         else if (shelf != "")
         {
@@ -66,17 +66,17 @@ public partial class ShelfController
             filters.Add($"instr(fold(d.{column}),{Bind(ShelfStore.Fold(needle))})>0");
         }
         string Genre(string code) => code == "__no_genre__" ? "b.genres='[]'" :
-            $"EXISTS (SELECT 1 FROM json_each(b.genres) WHERE value={Bind(code)})";
+            $"EXISTS (SELECT 1 FROM json_each(b.genres) WHERE value={Bind(code)} COLLATE facet)";
         foreach (var field in new[] { "author", "series", "lang", "notAuthor", "notSeries", "notLang", "notGenre" })
         {
             foreach (var value in p[field].OfType<string>())
             {
                 var condition = field switch
                 {
-                    "author" or "notAuthor" => $"EXISTS (SELECT 1 FROM json_each(b.people) WHERE value={Bind(value)})",
+                    "author" or "notAuthor" => $"EXISTS (SELECT 1 FROM json_each(b.people) WHERE value={Bind(value)} COLLATE facet)",
                     "series" or "notSeries" => "b.series=" + Bind(ShelfStore.Fold(value)),
                     "notGenre" => Genre(value),
-                    _ => "b.lang=" + Bind(value)
+                    _ => "b.lang=" + Bind(value) + " COLLATE facet"
                 };
                 filters.Add(field.StartsWith("not") ? "NOT (" + condition + ")" : condition);
             }
@@ -92,6 +92,7 @@ public partial class ShelfController
         try
         {
             using var db = store.Open();
+            db.CreateCollation("facet", StringComparer.OrdinalIgnoreCase.Compare);
             db.CreateFunction("fold", (string? s) => ShelfStore.Fold(s), isDeterministic: true);
             var locale = Read("locale") == "en" ? "en" : "ru";
             var names = new Dictionary<string, string>();

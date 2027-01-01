@@ -27,10 +27,9 @@ public sealed class ShelfIndex(ShelfStore store, IndexState state, MeiliClient m
                 {
                     if (_lastSync == null || _lastSync != snapshot.IndexedAt)
                     {
-                        await Sync(ct);
-                        _lastSync = snapshot.IndexedAt;
+                        if (await Sync(ct)) _lastSync = snapshot.IndexedAt;
                     }
-                    if (await Scan(ct)) continue;
+                    if (store.Ready && await Scan(ct)) continue;
                 }
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -41,15 +40,19 @@ public sealed class ShelfIndex(ShelfStore store, IndexState state, MeiliClient m
         }
     }
 
-    private async Task Sync(CancellationToken ct)
+    private async Task<bool> Sync(CancellationToken ct)
     {
-        var index = await meili.GetIndexStateAsync(ct) ?? throw new IOException("Missing catalog.");
-        if (index.LocalZips is not { Count: > 0 } zips || index.Total < 1) throw new IOException("Incomplete catalog.");
         using var db = store.Open();
-        using var known = db.Sql("SELECT archive,stamp FROM sources");
-        var sources = known.Rows(r => (r.GetString(0), r.GetString(1))).ToDictionary();
         using var initial = db.Sql("PRAGMA user_version");
         var baseline = (long)initial.ExecuteScalar()! == 0;
+        if (baseline && !state.LocalScanCompleted) return false;
+        var index = await meili.GetIndexStateAsync(ct) ?? throw new IOException("Missing catalog.");
+        var filtered = index.IncludeDeleted == false;
+        var zips = index.LocalZips ?? [];
+        if ((zips.Count == 0 || index.Total == 0) && !(filtered && index.Total == 0))
+            throw new IOException("Incomplete catalog.");
+        using var known = db.Sql("SELECT archive,stamp FROM sources");
+        var sources = known.Rows(r => (r.GetString(0), r.GetString(1))).ToDictionary();
         store.Total = (int)index.Total;
         foreach (var (archive, version) in zips)
         {
@@ -69,7 +72,8 @@ public sealed class ShelfIndex(ShelfStore store, IndexState state, MeiliClient m
                 if (page.Page >= page.TotalPages) break;
                 query.Page++;
             }
-            if (books.Count == 0 && sources.ContainsKey(archive)) throw new IOException("Empty source.");
+            // A filtered INPX can explicitly withdraw the last entry in a still-present ZIP.
+            if (books.Count == 0 && sources.ContainsKey(archive) && !filtered) throw new IOException("Empty source.");
             Replace(db, archive, stamp, books, baseline, ct);
         }
         foreach (var archive in sources.Keys.Except(zips.Keys))
@@ -85,6 +89,7 @@ public sealed class ShelfIndex(ShelfStore store, IndexState state, MeiliClient m
         (store.Checked, store.Skipped) = progress.Rows(r => (r.GetInt32(0), r.GetInt32(1))).Single();
         store.Ready = true;
         log.LogInformation("Shelf ready: {Total} books, {Checked} descriptions checked", actual, store.Checked);
+        return true;
     }
 
     private static void Replace(SqliteConnection db, string archive, string? stamp, List<BookDocument> books,

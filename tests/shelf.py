@@ -59,7 +59,11 @@ def check():
     uid = result["books"][-1]["uid"]
     assert a.api("search?work=" + uid)["total"] == 2
     assert a.api("search?notGenre=sf")["total"] == 0
-    assert a.api("search?notLang=ru")["total"] == 1
+    assert a.api("search?notLang=RU")["total"] == 1
+    author = "author=test%20writer&lang=RU"
+    original = a.api("/api/search?catalog=true&" + author)["books"]
+    ordered = a.api("search?order=title&" + author)["books"]
+    assert len(original) == 3 and {b["uid"] for b in ordered} == {b["uid"] for b in original}
     assert a.api("search?q=zero&order=added")["total"] == 1
     query = urllib.parse.urlencode(dict(annotation="зеленый", translator="пЕТРов", publisher="мир"))
     assert a.api("search?" + query)["total"] == 3
@@ -98,7 +102,7 @@ def check():
     assert a.api("search?days=7")["total"] == 1
     assert b.api("search?shelf=feed")["total"] == 0
     (root / "3.zip").unlink()
-    wait_for(lambda: a.api("search?shelf=feed")["total"] == 0)
+    wait_for(lambda: a.api("search?shelf=feed")["total"] == 0, attempts=165)
     print("PASS ZIP, series, history, new arrival, author feed, removal")
     return a
 
@@ -114,7 +118,7 @@ with TemporaryDirectory() as folder, container("-p", "127.0.0.1::8080", "-e", "M
     url = "http://" + helpers.docker("port", engine, "8080/tcp")
     args = ["--network", "container:" + engine, "-v", folder + ":/library",
             "-e", "Library__InpxPath=/library/library.inpx", "-e", "Library__ArchiveDirectory=/library",
-            "-e", "Library__ShelfPath=/library/data", "-e", "Library__LocalScanSeconds=1",
+            "-e", "Library__ShelfPath=/library/data", "-e", "Library__LocalScanSeconds=5",
             "-e", "Library__RemoveMissingArchives=true", "-e", "Meili__Url=http://127.0.0.1:7700", sys.argv[1]]
     with container(*args) as app:
         try:
@@ -127,3 +131,16 @@ with TemporaryDirectory() as folder, container("-p", "127.0.0.1::8080", "-e", "M
         assert client.api("search?shelf=favorites")["total"] == 1
         assert client.api("search?days=7")["total"] == 0
     print("PASS persistence after container replacement")
+
+    filtered = [s.replace("/library/data", "/library/filtered-data").replace("ScanSeconds=5", "ScanSeconds=1") for s in args[:-1]]
+    filtered += ["-e", "Library__IncludeDeleted=false", "-e", "Meili__IndexUid=filtered", sys.argv[1]]
+    with container(*filtered):
+        guest = Client()
+        wait_for(lambda: guest.api("profile")["index"]["ready"], attempts=160)
+        assert guest.api("search?order=title")["total"] == 1
+        helpers.write_inpx(root / "library.inpx", ["Original"], deleted=[1])
+        wait_for(lambda: guest.api("search?order=title")["total"] == 0)
+        helpers.write_inpx(root / "library.inpx", ["Restored"])
+        wait_for(lambda: guest.api("search?order=title")["total"] == 1)
+        assert guest.api("search?order=title")["books"][0]["title"] == "Restored"
+    print("PASS withdrawal of the last filtered book and reinstatement")

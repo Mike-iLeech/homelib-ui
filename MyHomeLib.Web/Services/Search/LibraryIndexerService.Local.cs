@@ -48,7 +48,11 @@ public partial class LibraryIndexerService
                 }
                 var stable = StableFiles(previous, files);
                 previous = files;
-                if (stable.Count > 0) appliedInpx = await ScanStableAsync(files, stable, appliedInpx, ct);
+                if (stable.Count > 0)
+                {
+                    appliedInpx = await ScanStableAsync(files, stable, appliedInpx, ct);
+                    if (appliedInpx != null) state.LocalScanCompleted = true;
+                }
                 else ResetMissing();
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
