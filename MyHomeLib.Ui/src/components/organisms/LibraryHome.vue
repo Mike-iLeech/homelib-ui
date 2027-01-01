@@ -13,7 +13,7 @@ const { term, message, busy, lucky } = useLuckyBook(shelf)
         class="mx-auto max-w-6xl pb-10"
         data-test="library-home"
     >
-        <div class="mx-auto max-w-2xl pt-8 pb-10 text-center sm:pt-[10vh] sm:pb-16">
+        <div class="mx-auto max-w-2xl pt-8 pb-10 text-center sm:pt-[clamp(1rem,100vh-46rem,10vh)] sm:pb-12">
             <LibraryLogo class="mb-6 text-4xl sm:text-6xl" />
             <form
                 class="space-y-5"

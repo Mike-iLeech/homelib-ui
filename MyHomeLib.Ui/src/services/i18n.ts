@@ -47,7 +47,7 @@ const messages = {
             lang: "Язык",
             removeFilter: "Снять фильтр",
             loginRequired: "Войдите, чтобы открыть личную полку.",
-            addFilter: "Shift + клик — добавить фильтр, Alt + клик — исключить",
+            addFilter: "Shift + клик — добавить фильтр, Alt + клик — исключить, Ctrl + клик — в новой вкладке",
         },
         genres: {
             title: "Жанры",
@@ -180,7 +180,7 @@ const messages = {
             lang: "Language",
             removeFilter: "Remove filter",
             loginRequired: "Sign in to open your shelf.",
-            addFilter: "Shift + click to add a filter, Alt + click to exclude",
+            addFilter: "Shift + click to add a filter, Alt + click to exclude, Ctrl + click to open in a new tab",
         },
         genres: {
             title: "Genres",

@@ -95,6 +95,30 @@ const chips = computed(() => {
             {{ tr("Сбросить фильтры", "Reset filters") }}
         </button>
         <div
+            class="bg-base-200 rounded-xl p-3 text-xs"
+            data-test="filter-shortcuts"
+        >
+            <p class="mb-2 font-semibold">
+                {{ tr("Клик по автору, серии, жанру или языку", "Click an author, series, genre or language") }}
+            </p>
+            <dl class="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5">
+                <dt>{{ tr("Клик", "Click") }}</dt>
+                <dd>{{ tr("Только этот фильтр", "Use only this filter") }}</dd>
+                <dt><kbd class="kbd kbd-xs">Shift</kbd> + {{ tr("клик", "click") }}</dt>
+                <dd>{{ tr("Добавить фильтр", "Add a filter") }}</dd>
+                <template v-if="index?.ready">
+                    <dt><kbd class="kbd kbd-xs">Alt</kbd> + {{ tr("клик", "click") }}</dt>
+                    <dd>{{ tr("Исключить значение", "Exclude this value") }}</dd>
+                </template>
+                <dt>
+                    <kbd class="kbd kbd-xs">Ctrl</kbd> + {{ tr("клик", "click") }}<br />{{
+                        tr("или средняя кнопка", "or middle click")
+                    }}
+                </dt>
+                <dd>{{ tr("Открыть в новой вкладке", "Open in a new tab") }}</dd>
+            </dl>
+        </div>
+        <div
             v-if="profile"
             class="grid min-w-0 gap-2"
         >
@@ -207,7 +231,6 @@ const chips = computed(() => {
                     {{ index.total }} · {{ tr("без данных", "unavailable") }} {{ index.skipped }}
                 </p>
                 <p class="text-base-content/70 text-xs">
-                    {{ t("search.addFilter") }}.
                     {{ tr("Адрес страницы сохраняет условия поиска.", "The address includes your search filters.") }}
                 </p>
                 <template v-if="profile?.id">

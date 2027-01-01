@@ -1,54 +1,22 @@
 <script setup lang="ts">
-import { ref, watch } from "vue"
-import type { Book } from "../../composables/useServerLibrary"
 import { type Shelf, tr } from "../../composables/useShelf"
-import { apiClient } from "../../services/apiClient"
+import { type ShelfSection, useShelfPreview } from "../../composables/useShelfPreview"
 import BookCover from "../molecules/BookCover.vue"
 
 const { shelf, section } = defineProps<{
     shelf: Shelf
-    section: "reading" | "favorites" | "want"
+    section: ShelfSection
     title: string
     hint: string
     icon: string
     color: string
 }>()
-const preview = ref<{ books: Book[]; total: number }>()
-const failed = ref(false)
-
-watch(
-    [
-        () => shelf.profile?.id,
-        () => shelf.profile?.index.ready,
-        () =>
-            shelf.profile?.marks
-                ?.filter((m) => (section === "favorites" ? m.favorite : m.status === section))
-                .map((m) => m.uid)
-                .join(","),
-    ],
-    async ([id, ready, marked], _, onCleanup) => {
-        failed.value = false
-        preview.value = undefined
-        if (!id || !marked) {
-            preview.value = { books: [], total: 0 }
-            return
-        }
-        if (!ready) return
-        const request = new AbortController()
-        onCleanup(() => request.abort())
-        try {
-            const params = new URLSearchParams({ shelf: section, size: "3" })
-            const result = await apiClient.search(params, request.signal, true, id)
-            if (!request.signal.aborted) preview.value = result
-        } catch {
-            if (!request.signal.aborted) failed.value = true
-        }
-    },
-    { immediate: true },
-)
+const { preview, loading, failedPage, load } = useShelfPreview(shelf, section)
 </script>
 <template>
     <section
+        :aria-busy="loading"
+        :aria-label="title"
         class="card bg-base-100 border-base-300 min-w-0 border p-5 shadow-sm"
         :data-shelf="section"
     >
@@ -73,13 +41,20 @@ watch(
                 v-if="shelf.profile?.id"
                 class="hover:text-primary flex flex-1 items-center gap-2"
                 :href="'?shelf=' + section"
+                :title="tr('Открыть полку в каталоге', 'Open shelf in catalog')"
             >
-                {{ title }} <span class="text-base-content/60 text-sm">{{ preview?.total }}</span
-                ><span
+                {{ title }}
+                <span class="text-base-content/60 text-sm">{{ preview?.total }}</span>
+                <svg
                     aria-hidden="true"
-                    class="ml-auto"
-                    >→</span
+                    class="ml-auto size-4 shrink-0"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
                 >
+                    <path d="M5 19 19 5M6 5h13v13" />
+                </svg>
             </a>
             <template v-else>{{ title }}</template>
         </h2>
@@ -98,19 +73,64 @@ watch(
                     class="shadow-sm transition-transform hover:-translate-y-1"
                     :uid="book.uid"
                 />
-                <span class="mt-2 line-clamp-3 text-sm leading-snug font-medium wrap-anywhere">{{ book.title }}</span>
+                <span class="mt-2 line-clamp-3 min-h-15 text-sm leading-snug font-medium wrap-anywhere">{{
+                    book.title
+                }}</span>
             </button>
         </div>
         <div
-            v-else
+            v-else-if="!failedPage"
             class="text-base-content/70 grid flex-1 place-content-center px-2 py-7 text-center text-sm lg:min-h-36"
         >
-            <span v-if="failed">{{ tr("Не удалось загрузить книги.", "Could not load books.") }}</span>
             <span
-                v-else-if="!preview"
+                v-if="!preview"
                 class="loading loading-spinner"
             />
             <span v-else>{{ hint }}</span>
+        </div>
+        <div
+            v-if="failedPage"
+            class="mt-4 text-center text-sm"
+            role="alert"
+        >
+            {{ tr("Не удалось загрузить книги.", "Could not load books.") }}
+            <button
+                class="link"
+                @click="load(failedPage)"
+            >
+                {{ tr("Повторить", "Retry") }}
+            </button>
+        </div>
+        <div
+            v-if="preview && preview.totalPages > 1"
+            class="mt-auto flex items-center justify-center gap-3 pt-4"
+        >
+            <button
+                :aria-label="tr('Предыдущие книги', 'Previous books')"
+                class="btn btn-circle btn-sm text-lg"
+                :disabled="loading || preview.page <= 1"
+                @click="load(preview.page - 1)"
+            >
+                ←
+            </button>
+            <span
+                aria-live="polite"
+                class="text-base-content/75 min-w-14 text-center text-sm tabular-nums"
+            >
+                <span
+                    v-if="loading"
+                    class="loading loading-spinner loading-xs"
+                />
+                <template v-else>{{ preview.page }} / {{ preview.totalPages }}</template>
+            </span>
+            <button
+                :aria-label="tr('Следующие книги', 'Next books')"
+                class="btn btn-circle btn-sm text-lg"
+                :disabled="loading || preview.page >= preview.totalPages"
+                @click="load(preview.page + 1)"
+            >
+                →
+            </button>
         </div>
     </section>
 </template>
