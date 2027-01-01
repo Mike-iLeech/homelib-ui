@@ -156,8 +156,8 @@ Library__InpxPath="D:\books\flibusta_fb2_local.inpx"
 сервер ждёт INPX, поскольку только он содержит отметку об удалении.
 
 Обновляйте INPX под прежним именем. Сведения из него имеют приоритет. Поиск остаётся
-доступным. Фоновые обновления не удаляют книги. Для удаления записей требуется отдельная
-пересборка. Крупные файлы лучше копировать с временным расширением и переименовывать
+доступным. Пропущенные строки сохраняются. При `IncludeDeleted=false` явная отметка
+об удалении убирает книгу из поиска. Крупные файлы лучше копировать с временным расширением и переименовывать
 после завершения. Проверка на тестовых данных требует Docker и локальных образов
 приложения и Meilisearch v1.24 — `python3 tests/local-refresh.py IMAGE`.
 
@@ -523,7 +523,7 @@ FB2 entries and uses the ZIP entry date. With `IncludeDeleted=false` it waits fo
 because only INPX records withdrawals.
 
 Replace INPX under the same name to supply authoritative metadata. Search stays online.
-Background updates never remove books. Use a separate rebuild for deletions.
+Missing rows are kept. With `IncludeDeleted=false`, explicit withdrawals remove books from search.
 Copy large files under temporary extensions and rename when complete. The synthetic test
 requires Docker and cached app and Meilisearch v1.24 images — `python3 tests/local-refresh.py IMAGE`.
 

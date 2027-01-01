@@ -368,11 +368,11 @@ public partial class LibraryIndexerService(
             return 0;
         }
 
-        if (!state.IsReady) state.Set(IndexPhase.Indexing, "Indexing books", 0);
+        state.Set(IndexPhase.Indexing, "Indexing books", 0);
 
         using var stream = new MemoryStream(inpx, writable: false);
         var library = new InpxLibrary();
-        var progress = state.IsReady ? null : new Progress<InpxProgress>(p =>
+        var progress = new Progress<InpxProgress>(p =>
             state.Progress(p.Percent, $"Indexing books — {p.BooksRead:N0} scanned"));
 
         var batch = new List<BookDocument>(_config.IndexBatchSize);
@@ -404,7 +404,7 @@ public partial class LibraryIndexerService(
     /// Awaits each batch rather than queueing them all: Meilisearch buffers pending tasks
     /// in memory, and this branch targets hosts where that is the scarce resource.
     /// </summary>
-    private async Task<int> FlushAsync(List<BookDocument> batch, CancellationToken ct)
+    private async Task<int> FlushAsync(IReadOnlyCollection<BookDocument> batch, CancellationToken ct)
     {
         var taskUid = await meili.AddDocumentsAsync(meili.IndexUid, batch, ct);
         await meili.WaitForTaskAsync(taskUid, ct);

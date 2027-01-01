@@ -38,11 +38,11 @@ def wait_for(check):
     raise AssertionError("Timed out waiting for " + str(check))
 
 
-def write_inpx(path, titles):
+def write_inpx(path, titles, deleted=()):
     with ZipFile(path, "w") as z:
         for i, title in enumerate(titles, 1):
             row = "\x04".join(["Test,Author", "sf", title, "", "", str(i), "100",
-                               str(i), "0", "fb2", "2026-01-01", "en"])
+                               str(i), "1" if i in deleted else "0", "fb2", "2026-01-01", "en"])
             z.writestr(f"{i}.inp", row)
 
 
@@ -82,13 +82,27 @@ def verify(root, url):
     assert len(search()) == 2
     with ZipFile(root / "3.zip", "w") as z:
         z.writestr("3.fb2", data)
-    wait_for(lambda: status()["totalBooks"] == 3)
-    assert sorted(b["title"] for b in search()) == ["Official", "Original", "Third"]
+        z.writestr("4.fb2", data.replace(b"Standalone", b"Extra"))
+    wait_for(lambda: status()["totalBooks"] == 4)
+    assert sorted(b["title"] for b in search()) == ["Extra", "Official", "Original", "Third"]
     assert get("/download/" + book["uid"]) == data
     before = status()["indexedAt"]
     time.sleep(3)
     assert status()["indexedAt"] == before
-    print("PASS partial ZIP, ZIP-only, broken INPX, INPX before ZIP, stable UID, idle scan")
+    print("PASS partial ZIP, ZIP-only, broken INPX, partial INPX before ZIP, stable UID, idle scan")
+
+
+def verify_withdrawals(root, url):
+    def books():
+        with urllib.request.urlopen(url + "/api/search?catalog=true", timeout=3) as response:
+            return sorted(b["title"] for b in json.load(response)["books"])
+
+    wait_for(lambda: books() == ["Official", "Original", "Third"])
+    write_inpx(root / "library.inpx", ["Original", "Official"], deleted=[2])
+    wait_for(lambda: books() == ["Original", "Third"])
+    write_inpx(root / "library.inpx", ["Original", "Official"])
+    wait_for(lambda: books() == ["Official", "Original", "Third"])
+    print("PASS explicit withdrawal, omitted archive retained, reinstatement")
 
 
 if __name__ == "__main__":
@@ -102,13 +116,15 @@ if __name__ == "__main__":
         with ZipFile(root / "1.zip", "w") as z:
             z.writestr("1.fb2", "fixture")
         url = "http://" + docker("port", engine, "8080/tcp")
-        with container("--network", "container:" + engine, "-v", folder + ":/library:ro",
-                       "-e", "Library__InpxPath=/library/library.inpx",
-                       "-e", "Library__ArchiveDirectory=/library", "-e", "Library__LocalScanSeconds=1",
-                       "-e", "Meili__Url=http://127.0.0.1:7700", sys.argv[1]) as app:
-            try:
-                verify(root, url)
-            except Exception:
-                print(docker("logs", "--tail", "30", app))
-                raise
+        for check, index, deleted in [(verify, "books", "true"), (verify_withdrawals, "filtered", "false")]:
+            with container("--network", "container:" + engine, "-v", folder + ":/library:ro",
+                           "-e", "Library__InpxPath=/library/library.inpx",
+                           "-e", "Library__ArchiveDirectory=/library", "-e", "Library__LocalScanSeconds=1",
+                           "-e", "Library__IncludeDeleted=" + deleted, "-e", "Meili__IndexUid=" + index,
+                           "-e", "Meili__Url=http://127.0.0.1:7700", sys.argv[1]) as app:
+                try:
+                    check(root, url)
+                except Exception:
+                    print(docker("logs", "--tail", "30", app))
+                    raise
     print("PASS unchanged container IDs and PIDs")

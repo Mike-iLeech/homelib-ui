@@ -112,6 +112,12 @@ public class MeiliClient(HttpClient http, IOptions<MeiliConfig> config, ILogger<
 
     // ── Documents ────────────────────────────────────────────────────────────
 
+    public async Task DeleteBooksAsync(string[] uids, CancellationToken ct)
+    {
+        var task = await PostAsync<string[], MeiliTask>($"/indexes/{IndexUid}/documents/delete-batch", uids, ct);
+        await WaitForTaskAsync(task.TaskUid, ct);
+    }
+
     /// <summary>
     /// Pushes a batch as NDJSON. Returns the task id; the caller decides whether to await it.
     /// NDJSON avoids building one giant JSON array in memory for a 10k-document batch.
