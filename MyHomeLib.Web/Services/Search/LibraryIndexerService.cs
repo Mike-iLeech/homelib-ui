@@ -261,10 +261,20 @@ public partial class LibraryIndexerService(
             var second = LocalFiles();
             var stable = StableFiles(initialFiles, second);
             if (!stable.Remove("")) throw new IOException("INPX changed during initial import.");
-            // Only the monitor can confirm a removal. A rebuild may not infer one from a snapshot.
+            // A rebuild must not infer removal from files still being copied.
             if (documentsHeld > 0 && (stable.Count == 0 || stable.Count + 1 != initialFiles.Count ||
-                stable.Count + 1 != second.Count || stored?.LocalZips?.Keys.Any(name => !stable.ContainsKey(name)) == true))
+                stable.Count + 1 != second.Count))
                 throw new IOException("Local archive directory incomplete. Keeping the existing index.");
+            if (documentsHeld > 0 && stored?.LocalZips is { Count: > 0 } known &&
+                !await ConfirmRebuildSourceAsync(known, stable, initialFiles[""], ct))
+            {
+                if (state.IsReady)
+                {
+                    logger.LogWarning("[Index] cannot safely rebuild, continuing normal local monitoring");
+                    return IndexOutcome.ServedExisting;
+                }
+                throw new IOException("Cannot confirm missing archives. Keeping the existing index.");
+            }
             state.Set(IndexPhase.Indexing, "Indexing local archives");
             using var stream = new MemoryStream(inpx, writable: false);
             var next = new IndexStateDocument { SchemaVersion = DocumentSchemaVersion };

@@ -262,6 +262,8 @@ def verify_removals(folder, engine, url, image):
             with path.open("ab") as f:
                 f.truncate(old.st_size)
             os.utime(path, ns=(old.st_atime_ns, old.st_mtime_ns))
+        time.sleep(5)
+        assert count() == 5 and books() == original
         with ZipFile(root / "new.zip", "w") as z:
             z.writestr("new.fb2", data)
         wait_for(lambda: count() == 6)
@@ -304,6 +306,19 @@ def verify_removals(folder, engine, url, image):
         assert count() == 6 and books()[first.name] == original[first.name]
         (root / "1.part").replace(first)
     print("PASS existing search stays available across missing ZIP during forced rebuild")
+
+    first.rename(root / "1.part")
+    with container("--network", "container:" + engine, "-v", folder + ":/library:ro",
+                   "-e", "Library__InpxPath=/library/catalog/library.inpx",
+                   "-e", "Library__ArchiveDirectory=/library/catalog", "-e", "Library__LocalScanSeconds=1",
+                   "-e", "Library__RemoveMissingArchives=true", "-e", "Library__ForceReindex=true",
+                   "-e", "Meili__IndexUid=removals", "-e", "Meili__Url=http://127.0.0.1:7700", image):
+        wait_for(lambda: count() == 5)
+        assert first.name not in books()
+        (root / "1.part").replace(first)
+        wait_for(lambda: count() == 6)
+        assert books()[first.name] == original[first.name]
+    print("PASS permanent ZIP loss before forced rebuild, then monitoring resumed")
 
 
 if __name__ == "__main__":

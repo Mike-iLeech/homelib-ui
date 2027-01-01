@@ -17,6 +17,24 @@ public partial class LibraryIndexerService
     private static bool UnsafeDrop(int known, int missing) =>
         missing >= known || missing > Math.Max(1, known / 10);
 
+    // A forced rebuild may start after a permanent deletion, before the monitor is running.
+    private async Task<bool> ConfirmRebuildSourceAsync(Dictionary<string, string> known,
+        Dictionary<string, string> stable, string inpxStamp, CancellationToken ct)
+    {
+        var missing = known.Keys.Where(name => !stable.ContainsKey(name)).ToHashSet();
+        if (missing.Count == 0) return true;
+        var witness = stable.Keys.FirstOrDefault(name => known.GetValueOrDefault(name) == stable[name]);
+        if (UnsafeDrop(known.Count, missing.Count) || witness == null) return false;
+        for (var pass = 0; pass < 3; pass++)
+        {
+            if (pass > 0) await Task.Delay(TimeSpan.FromSeconds(_config.LocalScanSeconds), ct);
+            var files = LocalFiles();
+            if (files.Count != stable.Count + 1 || stable.Any(p => files.GetValueOrDefault(p.Key) != p.Value)
+                || !ConfirmMissing(missing, witness, stable[witness], inpxStamp)) return false;
+        }
+        return true;
+    }
+
     private bool ConfirmMissing(HashSet<string> missing, string witness, string witnessStamp, string inpxStamp)
     {
         try
