@@ -26,12 +26,22 @@ type Entry = {
     scroll?: ReturnType<typeof position>
 }
 
+function linkedView(initial: CatalogView): CatalogView | undefined {
+    const params = new URLSearchParams(window.location.search)
+    for (const field of ["author", "series", "genre", "lang"] as const) {
+        const value = params.get(field)
+        if (!value?.trim()) continue
+        return field === "genre" ? { ...initial, genres: [value] } : { ...initial, exact: { field, value } }
+    }
+}
+
 export function useCatalogHistory(initial: CatalogView, restore: (view: CatalogView) => void) {
     const history = window.history
     const previous = history.scrollRestoration
     history.scrollRestoration = "manual"
     const saved: Entry | undefined = history.state?.catalog
-    let current: Entry = saved ?? { step: 0, view: initial }
+    const linked = linkedView(initial)
+    let current: Entry = saved ?? { step: 0, view: linked ?? initial }
     let pending = !!saved
     // At popstate the browser already points at the destination, so keep the outgoing
     // position here for Forward instead of overwriting the destination with replaceState.
@@ -58,7 +68,9 @@ export function useCatalogHistory(initial: CatalogView, restore: (view: CatalogV
         pending = false
         current = { step: current.step + 1, view }
         positions.delete(current.step)
-        history.pushState({ ...history.state, catalog: current }, "")
+        // Keep the link on its original entry only. Back restores it along with the view.
+        const path = linkedView(initial) ? window.location.pathname : undefined
+        history.pushState({ ...history.state, catalog: current }, "", path)
     }
 
     function onPop(event: PopStateEvent) {
@@ -89,5 +101,5 @@ export function useCatalogHistory(initial: CatalogView, restore: (view: CatalogV
         window.removeEventListener("pagehide", remember)
         history.scrollRestoration = previous
     })
-    return { initial: saved?.view, visit, restoreScroll }
+    return { initial: saved?.view ?? linked, visit, restoreScroll }
 }

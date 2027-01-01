@@ -14,13 +14,25 @@ defineProps<{
     formatGenres?: (book: any) => string
     genreLabel?: (code: string) => string
 }>()
-defineEmits<{
+const emit = defineEmits<{
     (e: "download", book: any): void
     (e: "next-page"): void
     (e: "previous-page"): void
     (e: "browse", filter: BookFilter): void
 }>()
 const { t } = useI18nState()
+
+function facet(field: BookFilter["field"], value: string) {
+    return {
+        href: "?" + new URLSearchParams({ [field]: value }),
+        onClick(event: MouseEvent) {
+            // Let the browser handle middle-click and modified clicks on the real link.
+            if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+            event.preventDefault()
+            emit("browse", { field, value })
+        },
+    }
+}
 </script>
 
 <template>
@@ -72,13 +84,12 @@ const { t } = useI18nState()
                                     :key="i"
                                 >
                                     <span v-if="i">, </span>
-                                    <button
+                                    <a
                                         class="facet"
-                                        type="button"
-                                        @click="$emit('browse', { field: 'author', value: author })"
+                                        v-bind="facet('author', author)"
                                     >
                                         {{ author }}
-                                    </button>
+                                    </a>
                                 </template>
                             </template>
                             <template v-else>{{ book.authors || "—" }}</template>
@@ -88,10 +99,10 @@ const { t } = useI18nState()
                             data-test="books-table-book-series"
                         >
                             <component
-                                :is="IS_STANDALONE ? 'span' : 'button'"
+                                :is="IS_STANDALONE ? 'span' : 'a'"
                                 v-if="book.series"
                                 :class="{ facet: !IS_STANDALONE }"
-                                @click="!IS_STANDALONE && $emit('browse', { field: 'series', value: book.series })"
+                                v-bind="IS_STANDALONE ? {} : facet('series', book.series)"
                             >
                                 {{ book.series }}<span v-if="book.seriesNo"> #{{ book.seriesNo }}</span>
                             </component>
@@ -109,26 +120,24 @@ const { t } = useI18nState()
                                     :key="i"
                                 >
                                     <span v-if="i">, </span>
-                                    <button
+                                    <a
                                         class="facet"
-                                        type="button"
-                                        @click="$emit('browse', { field: 'genre', value: code })"
+                                        v-bind="facet('genre', code)"
                                     >
                                         {{ genreLabel(code) }}
-                                    </button>
+                                    </a>
                                 </template>
                             </template>
                             <template v-else>{{ formatGenres ? formatGenres(book) : book.genre || "—" }}</template>
                         </td>
                         <td data-test="books-table-book-lang">
-                            <button
+                            <a
                                 v-if="!IS_STANDALONE && book.lang"
                                 class="facet"
-                                type="button"
-                                @click="$emit('browse', { field: 'lang', value: book.lang })"
+                                v-bind="facet('lang', book.lang)"
                             >
                                 {{ book.lang }}
-                            </button>
+                            </a>
                             <template v-else>{{ book.lang || "—" }}</template>
                         </td>
                         <td class="text-base-content/60 text-xs whitespace-nowrap">{{ book.date || "—" }}</td>

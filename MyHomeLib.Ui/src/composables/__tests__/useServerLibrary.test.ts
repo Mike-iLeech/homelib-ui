@@ -32,6 +32,31 @@ afterEach(() => {
     vi.useRealTimers()
 })
 
+it.each([
+    ["author", "Лев Толстой"],
+    ["series", "O'Neil & друзья #1 + 2"],
+    ["genre", "sf_social"],
+    ["genre", "__no_genre__"],
+    ["lang", "ru"],
+] as const)("opens a new tab directly on the linked %s", async (field, value) => {
+    const history = { replaceState: vi.fn(), pushState: vi.fn(), scrollRestoration: "auto" }
+    const location = { search: "?" + new URLSearchParams({ [field]: value }) }
+    vi.stubGlobal("window", Object.assign(new EventTarget(), { history, location }))
+    state = scope.run(useServerLibrary)!
+    request
+        .mockResolvedValueOnce(Response.json({ ready: true }))
+        .mockImplementation(() => Promise.resolve(Response.json(page)))
+    await state.bootstrap()
+    const params = new URL(request.mock.calls[1][0], "http://localhost").searchParams
+    expect(Object.fromEntries(params)).toEqual({ catalog: "true", page: "1", [field]: value })
+    expect(state.activeFilters.value).toEqual([{ field, value }])
+    expect(history.replaceState.mock.calls[0][0].catalog.view).toMatchObject({
+        exact: field === "genre" ? null : { field, value },
+        genres: field === "genre" ? [value] : [],
+    })
+    expect(history.pushState).not.toHaveBeenCalled()
+})
+
 it("restores the filtered page and all scroll offsets, including after branching and rapid Back", async () => {
     const entries: unknown[] = []
     let index = 0
@@ -47,7 +72,13 @@ it("restores the filtered page and all scroll offsets, including after branching
             entries.splice(++index, entries.length, structuredClone(value))
         },
     }
-    const win = Object.assign(new EventTarget(), { history, scrollX: 0, scrollY: 0, scrollTo: vi.fn() })
+    const win = Object.assign(new EventTarget(), {
+        history,
+        location: { search: "" },
+        scrollX: 0,
+        scrollY: 0,
+        scrollTo: vi.fn(),
+    })
     const table = { scrollLeft: 51, scrollTo: vi.fn() }
     const genres = { scrollTop: 77, scrollTo: vi.fn() }
     vi.stubGlobal("window", win)
