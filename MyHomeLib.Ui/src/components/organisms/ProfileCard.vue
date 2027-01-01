@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from "vue"
 import type { Book } from "../../composables/useServerLibrary"
 import { authorLink, type Shelf, statuses, tr } from "../../composables/useShelf"
 import { apiClient } from "../../services/apiClient"
+import ChangePassword from "./ChangePassword.vue"
 
 const { shelf } = defineProps<{ shelf: Shelf }>()
 const profile = computed(() => shelf.profile!)
@@ -116,6 +117,7 @@ watch(query, (value, _, onCleanup) => {
                 <h2 class="text-xl font-bold wrap-anywhere">{{ profile.name }}</h2>
             </div>
         </header>
+        <ChangePassword :shelf="shelf" />
 
         <section class="rounded-xl border border-amber-500/25 bg-amber-500/5 p-3">
             <div class="flex flex-wrap items-center justify-between gap-2">

@@ -131,10 +131,10 @@ export function useShelf(catalog: Catalog) {
             if (!disposed && request === seq) timer = window.setTimeout(refresh, 30000)
         }
     }
-    async function send(action: string, body: unknown) {
+    async function send(action: string, body: unknown, feedback = error) {
         if (busy.value) return false
         busy.value = true
-        error.value = ""
+        feedback.value = ""
         try {
             const response = await fetch(endpoint + action, {
                 method: "POST",
@@ -146,15 +146,23 @@ export function useShelf(catalog: Catalog) {
             })
             if (action === "login" && response.status === 403) {
                 await refresh()
-                error.value = tr(
+                feedback.value = tr(
                     "Регистрация закрыта. Обратитесь к администратору.",
                     "Registration is closed. Contact the administrator.",
                 )
                 return false
             }
+            if (action === "password" && response.status === 401) {
+                await refresh()
+                feedback.value = tr(
+                    "Проверьте текущий пароль или войдите заново.",
+                    "Check your current password or sign in again.",
+                )
+                return false
+            }
             if (action === "mark" && response.status === 409) {
                 await refresh()
-                error.value = tr(
+                feedback.value = tr(
                     "Библиотека или пользователь изменились. Обновите страницу.",
                     "Library or account changed. Reload the page.",
                 )
@@ -162,14 +170,14 @@ export function useShelf(catalog: Catalog) {
             }
             if (action === "mark" && response.status === 412) {
                 await refresh()
-                error.value = tr(
+                feedback.value = tr(
                     "Подборки этой книги изменились. Откройте карточку заново.",
                     "Collections for this book changed. Reopen the book card.",
                 )
                 return false
             }
             if (!response.ok) {
-                error.value =
+                feedback.value =
                     response.status === 429
                         ? tr("Слишком много попыток. Подождите минуту.", "Too many attempts. Wait a minute.")
                         : action === "login"
@@ -194,7 +202,7 @@ export function useShelf(catalog: Catalog) {
             if ((action === "mark" || action === "follow") && catalog.extra.value.shelf) void catalog.reload()
             return true
         } catch {
-            error.value = tr("Сервер недоступен", "Server unavailable")
+            feedback.value = tr("Сервер недоступен", "Server unavailable")
             return false
         } finally {
             busy.value = false

@@ -106,6 +106,8 @@ def verify_users():
     assert api(reader, "profile")["follows"] == ["Writer"]
     change("open")
     login(session(), "NewReader", True)
+    api(admin, "password", owner, dict(password=password, newPassword="new-owner-secret"), 204)
+    assert api(admin, "users", owner)[0]["id"] == owner
     print("PASS administrator permissions, registration, session revocation, restart and reader data")
 
 

@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -50,6 +51,52 @@ public partial class ShelfController
         return Ok(users.Rows(r => new { id = r.GetString(0), name = r.GetString(1), blocked = r.GetBoolean(2) }));
     }
 
+    public record PasswordChange(string Password, string NewPassword);
+
+    [HttpPost("password"), Authorize, EnableRateLimiting("login"), RequestSizeLimit(4096)]
+    public async Task<IActionResult> ChangePassword(PasswordChange body)
+    {
+        if (!Current) return Conflict();
+        if (body.Password is not { Length: >= 10 and <= 128 } || body.NewPassword is not { Length: >= 10 and <= 128 } ||
+            body.Password == body.NewPassword) return BadRequest();
+
+        var id = Owner!;
+        using var db = store.Open();
+        using var current = db.Sql("SELECT password FROM users WHERE id=@p0", id);
+        var hasher = new PasswordHasher<string>();
+        if (current.ExecuteScalar() is not string hash ||
+            hasher.VerifyHashedPassword(id, hash, body.Password) == PasswordVerificationResult.Failed)
+            return Unauthorized();
+
+        var stamp = Guid.NewGuid().ToString("N");
+        if (!SavePassword(db, id, hasher.HashPassword(id, body.NewPassword), stamp,
+            User.FindFirstValue("stamp") ?? "")) return Conflict();
+        return await StartSession(id, stamp);
+    }
+
+    private static bool SavePassword(SqliteConnection db, string id, string hash, string stamp, string? expectedStamp = null)
+    {
+        using var tx = db.BeginTransaction();
+        // Recheck the session under the write lock in case access changed during password verification.
+        using var update = db.Sql("""
+            UPDATE users SET password=@p1 WHERE id=@p0 AND CASE
+                WHEN @p2 IS NULL THEN NOT EXISTS(SELECT 1 FROM administrator WHERE owner=@p0)
+                ELSE @p2=coalesce((SELECT stamp FROM account_access WHERE owner=@p0),'')
+                    AND NOT EXISTS(SELECT 1 FROM account_access WHERE owner=@p0 AND blocked=1)
+                END
+            """, id, hash, expectedStamp);
+        update.Transaction = tx;
+        if (update.ExecuteNonQuery() != 1) return false;
+        using var access = db.Sql("""
+            INSERT INTO account_access(owner,blocked,stamp) VALUES(@p0,0,@p1)
+            ON CONFLICT(owner) DO UPDATE SET stamp=excluded.stamp
+            """, id, stamp);
+        access.Transaction = tx;
+        access.ExecuteNonQuery();
+        tx.Commit();
+        return true;
+    }
+
     public record UserChange(string Action, string Password, string? Id, string? Name, string? NewPassword);
 
     [HttpPost("users"), Authorize, EnableRateLimiting("login"), RequestSizeLimit(4096)]
@@ -66,31 +113,22 @@ public partial class ShelfController
             return NoContent();
         }
 
-        if (body.Id == Owner || body.Action is not ("block" or "unblock" or "password")) return BadRequest();
-        string? hash = null;
+        if (body.Id == null || body.Id == Owner) return BadRequest();
+        var stamp = Guid.NewGuid().ToString("N");
         if (body.Action == "password")
         {
-            if (body.NewPassword is not { Length: >= 10 and <= 128 } || body.Id == null) return BadRequest();
-            hash = new PasswordHasher<string>().HashPassword(body.Id, body.NewPassword);
+            if (body.NewPassword is not { Length: >= 10 and <= 128 }) return BadRequest();
+            var hash = new PasswordHasher<string>().HashPassword(body.Id, body.NewPassword);
+            return SavePassword(db, body.Id, hash, stamp) ? NoContent() : NotFound();
         }
 
-        using var tx = db.BeginTransaction();
+        if (body.Action is not ("block" or "unblock")) return BadRequest();
         // Rotate the stamp even on unblock so old sessions cannot become valid again.
         using var access = db.Sql("""
             INSERT INTO account_access(owner,blocked,stamp)
             SELECT id,@p1,@p2 FROM users WHERE id=@p0 AND NOT EXISTS(SELECT 1 FROM administrator WHERE owner=id)
-            ON CONFLICT(owner) DO UPDATE SET stamp=excluded.stamp,
-                blocked=CASE WHEN @p3 THEN account_access.blocked ELSE excluded.blocked END
-            """, body.Id, body.Action == "block", Guid.NewGuid().ToString("N"), hash != null);
-        access.Transaction = tx;
-        if (access.ExecuteNonQuery() != 1) return NotFound();
-        if (hash != null)
-        {
-            using var update = db.Sql("UPDATE users SET password=@p1 WHERE id=@p0", body.Id, hash);
-            update.Transaction = tx;
-            update.ExecuteNonQuery();
-        }
-        tx.Commit();
-        return NoContent();
+            ON CONFLICT(owner) DO UPDATE SET stamp=excluded.stamp, blocked=excluded.blocked
+            """, body.Id, body.Action == "block", stamp);
+        return access.ExecuteNonQuery() == 1 ? NoContent() : NotFound();
     }
 }

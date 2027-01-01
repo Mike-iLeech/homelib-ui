@@ -244,6 +244,8 @@ volumes:
 новые поступления после подписки внутри приложения. Первичная загрузка исключена из новинок.
 Столбец даты сохраняет значение INPX или ZIP.
 
+Чтобы сменить свой пароль, откройте профиль и выберите **Сменить пароль** под именем. Введите текущий пароль и дважды новый (10–128 символов). Текущий сеанс сохранится, на других устройствах потребуется войти заново.
+
 У администратора в профиле две вкладки. На вкладке **Мой профиль** доступны личные книги и подписки. В **Администрировании** есть два раздела.
 
 - В **Настройках приложения** можно сменить подключение библиотеки и закрыть или открыть самостоятельную регистрацию.
@@ -478,6 +480,8 @@ A self-hosted web application for searching and downloading books from the [Flib
 On a Linux host with local Docker Engine, Compose v2+, Git and Python 3.10+, clone the `main` branch of `Mike-iLeech/homelib-ui`. Run `python3 install.py` and open the one-time loopback link, or use `python3 install.py --terminal` over SSH. Optionally add `--library /srv/books` or `--library '//NAS/Books'` to skip the path prompt. Create the administrator before opening the site on port 5080.
 
 The read-only folder needs one INPX and FB2 ZIPs. SMB 3.1.1 supports guest access or a separate username (optionally `DOMAIN\user`) and password. Docker administrators can see credentials in the external volume options. Keep that volume and use a stable server IP. If the credentials contain commas, mount the share on the host first. Use a trusted network, as the catalog and downloads are public. Keep `.homelib` and the Docker volumes. Rerun the same installer without arguments after updating the sources. The torrent configuration below is separate.
+
+To change your own password, select **Change password** below your name in your profile. Enter the current password and confirm a new one (10–128 characters). You stay signed in here and other sessions are revoked.
 
 The administrator has two profile tabs. **My profile** contains personal books and subscriptions. Under **Administration → User management**, confirm with your own password to add readers, change their passwords or block and unblock accounts. Blocking or changing a password revokes sessions and preserves reader data. **Application settings** controls self-registration (open by default). Closing registration still allows the administrator to create accounts. The public catalog remains accessible.
 
