@@ -173,15 +173,17 @@ watch(query, (value, _, onCleanup) => {
                 <a
                     v-for="(label, key) in statuses()"
                     :key="key"
-                    class="bg-base-200 hover:bg-base-300 flex items-center gap-1.5 rounded-xl p-2 sm:gap-2 sm:p-3"
+                    class="bg-base-200 hover:bg-base-300 grid grid-cols-[auto_1fr] items-center gap-x-2 rounded-xl p-2 min-[480px]:flex sm:p-3"
                     :href="'?shelf=' + key"
                 >
                     <span
                         class="size-2 shrink-0 rounded-full"
                         :class="colors[key]"
                     />
-                    <span class="min-w-0 wrap-anywhere">{{ label }}</span>
-                    <strong class="ml-auto text-lg tabular-nums">{{ profile.counts?.[key] ?? "…" }}</strong>
+                    <span>{{ label }}</span>
+                    <strong class="col-start-2 text-lg tabular-nums min-[480px]:ml-auto">{{
+                        profile.counts?.[key] ?? "…"
+                    }}</strong>
                 </a>
                 <a
                     class="col-span-2 flex items-center gap-2 rounded-xl bg-rose-500/10 px-3 py-2 hover:bg-rose-500/20"
