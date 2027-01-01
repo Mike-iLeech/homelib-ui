@@ -27,8 +27,10 @@ public partial class ShelfController(ShelfStore store, LibrarySearchService sear
     public IActionResult Profile()
     {
         var index = new { store.Catalog, store.Switching, store.Ready, store.Total, store.Checked, store.Skipped };
-        if (Owner == null) return Ok(new { index });
         using var db = store.Open();
+        using var registration = db.Sql("SELECT enabled FROM registration");
+        var registrationOpen = registration.ExecuteScalar() is 1L;
+        if (Owner == null) return Ok(new { index, registrationOpen });
         using var user = db.Sql("SELECT name FROM users WHERE id=@p0", Owner);
         if (user.ExecuteScalar() is not string name) return Ok(new { index });
         using var admin = db.Sql("SELECT (SELECT count(*) FROM users) FROM administrator WHERE owner=@p0", Owner);
@@ -52,7 +54,7 @@ public partial class ShelfController(ShelfStore store, LibrarySearchService sear
         using var presets = db.Sql("SELECT name,query FROM presets WHERE owner=@p0 ORDER BY name", Owner);
         return Ok(new
         {
-            index, name, id = Owner, registeredUsers = admin.ExecuteScalar(),
+            index, registrationOpen, name, id = Owner, registeredUsers = admin.ExecuteScalar(),
             favoriteAuthors,
             favoriteAuthor = favoriteAuthors.FirstOrDefault(), // Older tabs display the most recent choice.
             counts = store.Ready ? counts.Rows(r => new
@@ -81,28 +83,29 @@ public partial class ShelfController(ShelfStore store, LibrarySearchService sear
         var name = body.Name.Trim();
         if (!ShelfStore.ValidCredentials(name, body.Password))
             return BadRequest();
-        var login = name.ToUpperInvariant();
         using var db = store.Open();
         var hasher = new PasswordHasher<string>();
         string id;
+        string stamp = "";
         if (body.Register)
         {
-            id = Guid.NewGuid().ToString("N");
-            using var insert = db.Sql("INSERT OR IGNORE INTO users VALUES(@p0,@p1,@p2,@p3)",
-                id, login, name, hasher.HashPassword(id, body.Password));
-            if (insert.ExecuteNonQuery() != 1) return Conflict();
+            if (CreateReader(db, name, body.Password, false, out id) is { } error) return error;
         }
         else
         {
-            using var select = db.Sql("SELECT id,password FROM users WHERE login=@p0", login);
-            var row = select.Rows(r => (Id: r.GetString(0), Hash: r.GetString(1))).SingleOrDefault();
+            using var select = db.Sql("""
+                SELECT id,password,coalesce(stamp,'') FROM users LEFT JOIN account_access ON owner=id
+                WHERE login=@p0 AND coalesce(blocked,0)=0
+                """, name.ToUpperInvariant());
+            var row = select.Rows(r => (Id: r.GetString(0), Hash: r.GetString(1), Stamp: r.GetString(2))).SingleOrDefault();
             if (row.Id == null || hasher.VerifyHashedPassword(row.Id, row.Hash, body.Password)
                 == PasswordVerificationResult.Failed) return Unauthorized();
             id = row.Id;
+            stamp = row.Stamp;
         }
         const string scheme = CookieAuthenticationDefaults.AuthenticationScheme;
         await HttpContext.SignInAsync(scheme, new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.NameIdentifier, id)], scheme)), new AuthenticationProperties { IsPersistent = true });
+            [new Claim(ClaimTypes.NameIdentifier, id), new Claim("stamp", stamp)], scheme)), new AuthenticationProperties { IsPersistent = true });
         return NoContent();
     }
 

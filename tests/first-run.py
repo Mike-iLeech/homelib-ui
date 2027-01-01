@@ -5,6 +5,7 @@ import json
 import subprocess
 import sys
 import tempfile
+import urllib.error
 import urllib.request
 from pathlib import Path
 from zipfile import ZipFile
@@ -21,15 +22,91 @@ def setup(path):
     install.configure(str(path), "Владелец", password, password, "127.0.0.1:")
 
 
-def profile(name, register):
-    client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-    data = json.dumps(dict(name=name, password=password, register=register, admin=True)).encode()
-    request = urllib.request.Request(url + "/api/shelf/login", data,
-                                     {"Content-Type": "application/json", "X-Shelf": "login"})
-    with client.open(request, timeout=5) as response:
-        assert response.status == 204
-    with client.open(url + "/api/shelf/profile", timeout=5) as response:
-        return json.load(response)
+def session():
+    return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+
+
+def api(client, path, owner="", body=None, code=200):
+    request = urllib.request.Request(url + "/api/shelf/" + path,
+                                     json.dumps(body).encode() if body is not None else None,
+                                     {"Content-Type": "application/json", "X-Shelf": owner})
+    try:
+        with client.open(request, timeout=5) as response:
+            assert response.status == code, (path, response.status, code)
+            if code != 204:
+                return json.load(response)
+    except urllib.error.HTTPError as error:
+        assert error.code == code, (path, error.code, code)
+
+
+def login(client, name, register=False, secret=password, code=204):
+    api(client, "login", "login", dict(name=name, password=secret, register=register, admin=True), code)
+
+
+def app_url():
+    return "http://" + install.compose(config, "port", "app", "8080", capture_output=True, text=True).stdout.strip()
+
+
+def verify_users():
+    global url
+    admin, reader, guest = session(), session(), session()
+    api(guest, "users", code=401)
+    login(admin, "владелец")
+    profile = api(admin, "profile")
+    assert profile["registeredUsers"] == 1
+    owner = profile["id"]
+    login(reader, "Reader", True)
+    personal = api(reader, "profile")
+    assert personal.get("registeredUsers") is None
+    uid = personal["id"]
+    assert api(admin, "profile")["registeredUsers"] == 2
+    api(reader, "follow", uid, dict(name="Writer", remove=False), 204)
+    api(reader, "users", uid, code=403)
+    api(reader, "users", uid, dict(action="close", password=password), 403)
+    api(admin, "users", uid, code=409)
+    assert api(admin, "users", owner) == [
+        dict(id=owner, name="Владелец", blocked=False), dict(id=uid, name="Reader", blocked=False)]
+
+    def change(action, code=204, **fields):
+        api(admin, "users", owner, dict(dict(action=action, password=password, id=uid), **fields), code)
+
+    change("block", 401, password="wrong-password")
+    change("block", 400, id=owner)
+    change("close")
+    assert not api(guest, "profile")["registrationOpen"]
+    login(guest, "Another", True, code=403)
+    change("create", name="Another", newPassword=password)
+    change("create", 409, name="READER", newPassword=password)
+    change("block")
+    api(reader, "follow", uid, dict(name="Writer", remove=True), 401)
+    login(guest, "Reader", code=401)
+    assert api(admin, "users", owner)[2]["blocked"]
+
+    cid = install.compose(config, "ps", "-q", "app", capture_output=True, text=True).stdout.strip()
+    fmt = "{{.Id}} {{.State.Pid}} {{.Name}} {{.Path}} {{json .Args}}"
+    info = helpers.docker("inspect", "-f", fmt, cid)
+    assert json.loads(original)["name"] in info and helpers.docker("inspect", "-f", fmt, cid) == info
+    install.compose(config, "restart", "app")
+    url = app_url()
+    helpers.wait_for(ready, attempts=480)
+    assert not api(guest, "profile")["registrationOpen"]
+    assert api(admin, "users", owner)[2]["blocked"]
+    login(guest, "Another")
+    assert api(guest, "profile").get("registeredUsers") is None
+    change("password", 400, newPassword="short")
+    change("password", newPassword="still-blocked")
+    login(session(), "Reader", secret="still-blocked", code=401)
+    change("unblock")
+    assert "id" not in api(reader, "profile")
+    login(reader, "Reader", secret="still-blocked")
+    change("password", newPassword="replacement")
+    assert "id" not in api(reader, "profile")
+    login(reader, "Reader", secret="still-blocked", code=401)
+    login(reader, "Reader", secret="replacement")
+    assert api(reader, "profile")["follows"] == ["Writer"]
+    change("open")
+    login(session(), "NewReader", True)
+    print("PASS administrator permissions, registration, session revocation, restart and reader data")
 
 
 with tempfile.TemporaryDirectory() as folder:
@@ -72,17 +149,14 @@ with tempfile.TemporaryDirectory() as folder:
         except subprocess.CalledProcessError:
             pass
         install.compose(config, "up", "-d")
-        url = "http://" + install.compose(config, "port", "app", "8080", capture_output=True, text=True).stdout.strip()
+        url = app_url()
 
         def ready():
             with urllib.request.urlopen(url + "/api/status", timeout=4) as response:
                 return json.load(response)["ready"]
 
         helpers.wait_for(ready, attempts=480)
-        assert profile("владелец", False)["registeredUsers"] == 1
-        assert profile("Reader", True).get("registeredUsers") is None
-        assert profile("Владелец", False)["registeredUsers"] == 2
-        print("PASS library, owner login, ordinary registration, private user count, repeated setup")
+        verify_users()
     finally:
         ids = install.compose(config, "ps", "-q", capture_output=True, text=True).stdout.split()
         identity = "{{.Id}} {{.State.Pid}} {{.Name}} {{.Path}} {{json .Args}}"

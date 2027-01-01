@@ -37,13 +37,13 @@ python3 install.py --terminal --library '//NAS/Books/Flibusta'
 - По SSH удобнее запустить `python3 install.py --terminal`. Без параметра `--library` установщик спросит путь. Для браузерного мастера подключитесь командой `ssh -L 5081:127.0.0.1:5081 user@server` и откройте ссылку на своём компьютере. Мастер слушает только адрес 127.0.0.1 и закрывается после настройки.
 - Путь относится к серверу Docker. Поддерживаются пути вида `\\NAS\Books` и `//NAS/Books` по SMB 3.1.1. Папка подключается только для чтения. Для гостевого доступа оставьте флажок снятым. Для защищённой папки включите **Использовать логин и пароль SMB** и введите логин (можно `ДОМЕН\логин`) и пароль от шары. В терминале нажмите Enter вместо логина для гостевого доступа. Пароль вводится скрыто.
 - Для SMB заведите отдельную учётную запись с правом чтения. Установщик передаёт пароль через стандартный ввод. Docker хранит его в параметрах тома `<проект>_books`, доступных администраторам Docker. В `compose.json` сохраняется только ссылка на этот том. Сохраните том при обновлении. Используйте стабильный IPv4 сервера. Для NFS, других версий SMB и логинов или паролей с запятыми сначала смонтируйте ресурс на сервере и укажите точку монтирования.
-- После запуска зайдите на `http://адрес-сервера:5080/`. Первая проверка стабильности архивов занимает минуту, затем начинается индексация. Изменения отслеживаются автоматически. Администратор видит в профиле число учётных записей. Самостоятельная регистрация читателей остаётся открытой. Каталог и скачивание доступны без входа. Используйте доверенную сеть или настройте защищённый доступ через HTTPS.
+- После запуска зайдите на `http://адрес-сервера:5080/`. Первая проверка стабильности архивов занимает минуту, затем начинается индексация. Изменения отслеживаются автоматически. Администратор видит в профиле число учётных записей. По умолчанию регистрация читателей открыта. Каталог и скачивание доступны без входа. Используйте доверенную сеть или настройте защищённый доступ через HTTPS.
 - Для обновления этой установки обновите исходники и снова выполните `python3 install.py`. Папка `.homelib` содержит конфигурацию и ключ поиска. Сохраняйте её и тома Docker `shelf` (учётные записи и полки) и `search` (индекс). Если том учётных записей утерян, установщик прервёт обновление до его восстановления. Не публикуйте конфигурацию. Команда `docker compose -f .homelib/compose.json ps` покажет состояние сервисов.
 - Это отдельная установка на свободном порту 5080. Она не переносит существующие данные из вручную настроенного Compose и не назначает администратором первого зарегистрировавшегося пользователя.
 
 ### Смена библиотеки без переустановки
 
-Войдите администратором и откройте в профиле **Подключение библиотеки**. Укажите новую папку на сервере или сетевой путь. Для защищённой шары введите логин и пароль SMB заново. Для перехода на гостевой доступ снимите флажок. Подтвердите действие паролем администратора MyHomeLib и нажмите **Проверить и подключить**. Для передачи паролей используйте HTTPS или SSH-туннель.
+Войдите администратором и откройте **Профиль → Администрирование → Настройки приложения → Подключение библиотеки**. Укажите новую папку на сервере или сетевой путь. Для защищённой шары введите логин и пароль SMB заново. Для перехода на гостевой доступ снимите флажок. Подтвердите действие паролем администратора MyHomeLib и нажмите **Проверить и подключить**. Для передачи паролей используйте HTTPS или SSH-туннель.
 
 Приложение проверяет папку и строит отдельный индекс. До переключения старая библиотека остаётся доступной. Нужен запас диска под второй индекс. При переключении контейнер приложения ненадолго перезапускается, затем личные полки сверяются с новым каталогом. Учётные записи, отметки и сохранённые поиски остаются в прежней базе. Статус можно посмотреть, снова открыв профиль. Если новая папка не прошла проверку, прежняя конфигурация сохраняется.
 
@@ -243,6 +243,11 @@ volumes:
 В карточке по клику на название можно подписаться на автора. Лента «Подписки» показывает
 новые поступления после подписки внутри приложения. Первичная загрузка исключена из новинок.
 Столбец даты сохраняет значение INPX или ZIP.
+
+У администратора в профиле две вкладки. На вкладке **Мой профиль** доступны личные книги и подписки. В **Администрировании** есть два раздела.
+
+- В **Настройках приложения** можно сменить подключение библиотеки и закрыть или открыть самостоятельную регистрацию.
+- В **Управлении пользователями** можно создать читателя даже при закрытой регистрации, сменить его пароль, заблокировать или разблокировать учётную запись. Подтвердите действие своим паролем администратора. Блокировка и смена пароля завершают сеансы читателя и сохраняют его данные. Доступ к общедоступному каталогу остаётся открытым.
 
 Нажмите на имя в шапке, чтобы открыть профиль. Счётчики статусов и избранного ведут
 на соответствующие полки и учитывают доступные книги. Любимых авторов можно добавить
@@ -474,7 +479,9 @@ On a Linux host with local Docker Engine, Compose v2+, Git and Python 3.10+, clo
 
 The read-only folder needs one INPX and FB2 ZIPs. SMB 3.1.1 supports guest access or a separate username (optionally `DOMAIN\user`) and password. Docker administrators can see credentials in the external volume options. Keep that volume and use a stable server IP. If the credentials contain commas, mount the share on the host first. Use a trusted network, as the catalog and downloads are public. Keep `.homelib` and the Docker volumes. Rerun the same installer without arguments after updating the sources. The torrent configuration below is separate.
 
-Administrators can change the library folder and SMB credentials under **Profile → Library connection**. Confirm with the administrator password over HTTPS or an SSH tunnel. The old catalog remains available while a separate index is built. Allow disk space for both indexes and a short application restart. The installer configures a local systemd helper with Docker access. Without systemd, keep `python3 manage.py` running as the installer user. The web container only sees the helper's Unix socket.
+The administrator has two profile tabs. **My profile** contains personal books and subscriptions. Under **Administration → User management**, confirm with your own password to add readers, change their passwords or block and unblock accounts. Blocking or changing a password revokes sessions and preserves reader data. **Application settings** controls self-registration (open by default). Closing registration still allows the administrator to create accounts. The public catalog remains accessible.
+
+Administrators can change the library folder and SMB credentials under **Profile → Administration → Application settings → Library connection**. Confirm with the administrator password over HTTPS or an SSH tunnel. The old catalog remains available while a separate index is built. Allow disk space for both indexes and a short application restart. The installer configures a local systemd helper with Docker access. Without systemd, keep `python3 manage.py` running as the installer user. The web container only sees the helper's Unix socket.
 
 ## How the BitTorrent version works
 

@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
 using System.Threading.RateLimiting;
@@ -51,6 +52,18 @@ if (!indexOnly && !string.IsNullOrWhiteSpace(shelf))
         options.Cookie.SameSite = SameSiteMode.Strict;
         options.Cookie.HttpOnly = true;
         options.ExpireTimeSpan = TimeSpan.FromDays(30);
+        options.Events.OnValidatePrincipal = context =>
+        {
+            var user = context.Principal!;
+            using var db = context.HttpContext.RequestServices.GetRequiredService<ShelfStore>().Open();
+            // Existing cookies have no stamp until the first password or access change.
+            using var check = db.Sql("""
+                SELECT 1 FROM users LEFT JOIN account_access ON owner=id
+                WHERE id=@p0 AND coalesce(blocked,0)=0 AND coalesce(stamp,'')=@p1
+                """, user.FindFirstValue(ClaimTypes.NameIdentifier), user.FindFirstValue("stamp") ?? "");
+            if (check.ExecuteScalar() == null) context.RejectPrincipal();
+            return Task.CompletedTask;
+        };
     });
     builder.Services.AddRateLimiter(options => options.AddPolicy("login", ctx =>
         RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "-", _ =>
