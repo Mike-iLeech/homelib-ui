@@ -49,18 +49,24 @@ it("loads only status on home and opens editions as a catalog link", async () =>
 it("chooses a single random book within the requested language and search", async () => {
     const signal = new AbortController().signal
     request
-        .mockResolvedValueOnce(Response.json({ ...page, total: 3 }))
+        .mockResolvedValueOnce(Response.json({ ...page, total: 3, totalPages: 3 }))
         .mockResolvedValueOnce(Response.json({ ...page, books: [{ uid: "last" }] }))
     const rng = vi.spyOn(Math, "random").mockReturnValue(0.999)
     try {
-        expect((await randomBook("It lang:EN", 500, signal))?.uid).toBe("last")
+        expect((await randomBook("It lang:EN", signal))?.uid).toBe("last")
         expect(request.mock.calls[1][0]).toContain("size=1&page=3&lang=en&q=It")
     } finally {
         rng.mockRestore()
     }
     request.mockResolvedValueOnce(Response.json({ total: 0, books: [] }))
-    expect(await randomBook("missing", 500, signal)).toBeUndefined()
+    expect(await randomBook("missing", signal)).toBeUndefined()
     expect(request).toHaveBeenCalledTimes(3)
+})
+
+it("uses the current reachable pages even without a search term", async () => {
+    request.mockResolvedValueOnce(Response.json({ ...page, totalPages: 1 }))
+    expect((await randomBook("", new AbortController().signal))?.uid).toBe("first")
+    expect(request).toHaveBeenCalledTimes(1)
 })
 
 it("resets all filters, keeps the sort and preserves a reloadable empty catalog", async () => {
@@ -136,7 +142,11 @@ it("restores the filtered page and all scroll offsets, including after branching
     const table = { scrollLeft: 51, scrollTo: vi.fn() }
     const genres = { scrollTop: 77, scrollTo: vi.fn() }
     vi.stubGlobal("window", win)
-    vi.stubGlobal("document", { querySelector: (selector: string) => (selector.includes("table") ? table : genres) })
+    const sidebar = { scrollTop: 121, scrollTo: vi.fn() }
+    vi.stubGlobal("document", {
+        querySelector: (selector: string) =>
+            selector.includes("table") ? table : selector.includes("sidebar") ? sidebar : genres,
+    })
     state = scope.run(useServerLibrary)!
     request.mockResolvedValueOnce(Response.json({ ready: true })).mockImplementation((url: string) => {
         const params = new URL(url, "http://localhost").searchParams
@@ -183,6 +193,7 @@ it("restores the filtered page and all scroll offsets, including after branching
     expect(win.scrollTo).toHaveBeenLastCalledWith(0, 1234)
     expect(table.scrollTo).toHaveBeenLastCalledWith(51, 0)
     expect(genres.scrollTo).toHaveBeenLastCalledWith(0, 77)
+    expect(sidebar.scrollTo).toHaveBeenLastCalledWith(0, 121)
     win.scrollY = 1234
     move(1)
     await flush()

@@ -45,18 +45,17 @@ function applyTerm(params: URLSearchParams, input: string) {
     if (text) params.set("q", text)
 }
 
-export async function randomBook(term: string, total: number, signal: AbortSignal): Promise<Book | undefined> {
+export async function randomBook(term: string, signal: AbortSignal): Promise<Book | undefined> {
     const params = new URLSearchParams("catalog=true&size=1&page=1")
     applyTerm(params, term)
-    if (term.trim()) {
-        const first: Page = await apiClient.search(params, signal)
-        if (first.total <= 1) return first.books[0]
-        total = first.total
-    }
-    if (!total) return
-    params.set("page", String(1 + Math.floor(Math.random() * total)))
+    // The catalog can change while home is open, and the engine caps reachable pages.
+    const first: Page = await apiClient.search(params, signal)
+    if (!first.books.length) return
+    const page = 1 + Math.floor(Math.random() * first.totalPages)
+    if (page === 1) return first.books[0]
+    params.set("page", String(page))
     const result: Page = await apiClient.search(params, signal)
-    return result.books[0]
+    return result.books[0] ?? first.books[0]
 }
 
 export function useServerLibrary(home = false) {

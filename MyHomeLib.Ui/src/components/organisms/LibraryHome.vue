@@ -18,7 +18,7 @@ async function lucky() {
     busy.value = true
     message.value = ""
     try {
-        const book = await randomBook(term.value, catalog.totalBooks.value, request.signal)
+        const book = await randomBook(term.value, request.signal)
         if (book) shelf.showCard(book)
         else message.value = t("table.noBooks")
     } catch {
