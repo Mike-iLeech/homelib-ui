@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue"
 import { type Shelf, type Catalog, tr } from "../../composables/useShelf"
 import ProfileCard from "./ProfileCard.vue"
+import AdminPanel from "./AdminPanel.vue"
 const { shelf, catalog } = defineProps<{ shelf: Shelf; catalog: Catalog }>()
 const extra = catalog.extra
 const profile = computed(() => shelf.profile)
@@ -9,6 +10,26 @@ const dialog = ref<HTMLDialogElement>()
 const login = ref("")
 const password = ref("")
 const register = ref(false)
+const admin = ref(false)
+watch(
+    () => profile.value?.id,
+    () => {
+        admin.value = false
+    },
+)
+watch(
+    () => profile.value?.registrationOpen,
+    (open) => {
+        if (open === false) register.value = false
+    },
+)
+function switchTab(event: KeyboardEvent) {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return
+    event.preventDefault()
+    admin.value = event.key === "End" || (event.key !== "Home" && !admin.value)
+    const tabs = (event.currentTarget as HTMLElement).querySelectorAll("button")
+    tabs[Number(admin.value)]?.focus()
+}
 watch(
     () => shelf.account && dialog.value,
     (active) => {
@@ -26,6 +47,7 @@ async function signIn() {
 }
 function closeAccount() {
     password.value = ""
+    admin.value = false
     shelf.showAccount(false)
 }
 function toggleMode() {
@@ -75,11 +97,51 @@ function toggleMode() {
                 ✕
             </button>
             <template v-if="profile?.id">
-                <ProfileCard
-                    v-if="shelf.account"
-                    :key="profile.id"
-                    :shelf="shelf"
-                />
+                <template v-if="shelf.account">
+                    <div
+                        v-if="profile.registeredUsers != null"
+                        :aria-label="tr('Профиль', 'Profile')"
+                        class="tabs tabs-border mr-7 mb-4"
+                        role="tablist"
+                        @keydown="switchTab"
+                    >
+                        <button
+                            v-for="(label, i) in [
+                                tr('Мой профиль', 'My profile'),
+                                tr('Администрирование', 'Administration'),
+                            ]"
+                            :id="'account-tab-' + i"
+                            :key="i"
+                            aria-controls="account-panel"
+                            :aria-selected="admin === !!i"
+                            class="tab px-2 font-semibold"
+                            :class="{ 'tab-active': admin === !!i }"
+                            role="tab"
+                            :tabindex="admin === !!i ? 0 : -1"
+                            @click="admin = !!i"
+                        >
+                            {{ label }}
+                        </button>
+                    </div>
+                    <div
+                        id="account-panel"
+                        :aria-labelledby="profile.registeredUsers != null ? 'account-tab-' + Number(admin) : undefined"
+                        :role="profile.registeredUsers != null ? 'tabpanel' : undefined"
+                    >
+                        <AdminPanel
+                            v-if="admin && profile.registeredUsers != null"
+                            :key="profile.id"
+                            :owner="profile.id"
+                            :registrationOpen="profile.registrationOpen !== false"
+                            @changed="shelf.refresh()"
+                        />
+                        <ProfileCard
+                            v-else
+                            :key="profile.id"
+                            :shelf="shelf"
+                        />
+                    </div>
+                </template>
                 <button
                     class="btn btn-outline btn-sm mt-5"
                     :disabled="shelf.busy"
@@ -136,6 +198,7 @@ function toggleMode() {
                     {{ register ? tr("Создать учётную запись", "Create account") : tr("Войти", "Sign in") }}
                 </button>
                 <button
+                    v-if="profile?.registrationOpen !== false"
                     class="btn btn-ghost"
                     type="button"
                     @click="toggleMode"

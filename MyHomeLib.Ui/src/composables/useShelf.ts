@@ -26,6 +26,7 @@ type Profile = {
     id?: string
     name?: string
     registeredUsers?: number | null
+    registrationOpen?: boolean
     marks?: Mark[]
     counts?: Record<keyof ReturnType<typeof statuses> | "favorites", number> | null
     collectionCounts?: Record<string, number> | null
@@ -143,6 +144,14 @@ export function useShelf(catalog: Catalog) {
                 },
                 body: JSON.stringify(body),
             })
+            if (action === "login" && response.status === 403) {
+                await refresh()
+                error.value = tr(
+                    "Регистрация закрыта. Обратитесь к администратору.",
+                    "Registration is closed. Contact the administrator.",
+                )
+                return false
+            }
             if (action === "mark" && response.status === 409) {
                 await refresh()
                 error.value = tr(
@@ -174,7 +183,8 @@ export function useShelf(catalog: Catalog) {
                 return false
             }
             if (action === "logout") {
-                if (profile.value) profile.value = { index: profile.value.index }
+                if (profile.value)
+                    profile.value = { index: profile.value.index, registrationOpen: profile.value.registrationOpen }
                 catalog.owner.value = ""
                 selected.value = []
                 more.value = undefined

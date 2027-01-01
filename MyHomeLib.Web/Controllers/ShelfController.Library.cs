@@ -2,7 +2,6 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using MyHomeLib.Web.Services;
@@ -21,20 +20,9 @@ public partial class ShelfController
 
     private async Task<IActionResult> ManageLibrary(LibraryChange? change, CancellationToken ct)
     {
-        if (!Current) return Conflict();
-        using (var db = store.Open())
-        using (var admin = db.Sql("SELECT password FROM users JOIN administrator ON owner=id WHERE id=@p0", Owner))
-        {
-            if (admin.ExecuteScalar() is not string hash) return StatusCode(403);
-            if (change != null)
-            {
-                if (change.Password.Length is < 10 or > 128 ||
-                    new PasswordHasher<string>().VerifyHashedPassword(Owner!, hash, change.Password)
-                        == PasswordVerificationResult.Failed) return Unauthorized();
-                if (string.IsNullOrWhiteSpace(change.Path) || change.Path.Length > 2048 ||
-                    change.Login.Length > 256 || change.Secret.Length > 512) return BadRequest();
-            }
-        }
+        if (CheckAdmin(change?.Password) is { } error) return error;
+        if (change != null && (string.IsNullOrWhiteSpace(change.Path) || change.Path.Length > 2048 ||
+            change.Login.Length > 256 || change.Secret.Length > 512)) return BadRequest();
 
         // Only the host helper handles mounts. Never forward the administrator password.
         var request = change == null ? "{}" : JsonSerializer.Serialize(new

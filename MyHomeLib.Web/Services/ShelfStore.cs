@@ -28,6 +28,10 @@ public sealed class ShelfStore : IDisposable
             PRAGMA journal_mode=WAL;
             CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, login TEXT UNIQUE, name TEXT, password TEXT);
             CREATE TABLE IF NOT EXISTS administrator(slot INTEGER PRIMARY KEY CHECK(slot=1), owner TEXT NOT NULL REFERENCES users(id));
+            CREATE TABLE IF NOT EXISTS account_access(owner TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                blocked INTEGER NOT NULL, stamp TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS registration(slot INTEGER PRIMARY KEY CHECK(slot=1), enabled INTEGER NOT NULL);
+            INSERT OR IGNORE INTO registration VALUES(1,1);
             CREATE TABLE IF NOT EXISTS active_catalog(slot INTEGER PRIMARY KEY, name TEXT, switching INTEGER, scope TEXT);
             INSERT OR IGNORE INTO active_catalog VALUES(1,'books',0,'books');
             CREATE TABLE IF NOT EXISTS marks(owner TEXT, uid TEXT, favorite INTEGER DEFAULT 0,
