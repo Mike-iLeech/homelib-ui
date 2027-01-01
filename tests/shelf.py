@@ -199,16 +199,19 @@ def check():
     a.api("mark", dict(stale, shelves=["Test", "Another"]), 412)
     assert a.api("profile")["collectionCounts"] == {renamed: 2, "Fresh only": 1}
     a.api("preset", dict(name="Repeated", query=encoded + "&lang=ru&" + encoded), 204)
+    other = "shelf=list%3AFresh+only"
+    a.api("preset", dict(name="Mixed", query=other + "&" + encoded + "&lang=ru"), 204)
     a.api("collection", dict(name=renamed, newName=special), 204)
     assert presets(a)["Combined"] == prefix + urllib.parse.urlencode({"shelf": "list:" + special})
     only = urllib.parse.urlencode({"shelf": "list:" + special})
     a.api("preset", dict(name="Only", query=only), 204)
     a.api("preset", dict(name="Middle", query="?lang=ru&" + only + "&notGenre=sf&order=added"), 204)
     assert presets(a)["Repeated"] == only + "&lang=ru&" + only
+    assert presets(a)["Mixed"] == other + "&" + only + "&lang=ru"
     b.api("preset", dict(name="Only", query=only), 204)
     a.api("collection", dict(name=special, remove=True), 204)
     assert presets(a) == dict(saved, Combined=prefix[:-1], Direct="lang=ru", Only="",
-                              Middle="?lang=ru&notGenre=sf&order=added", Repeated="lang=ru")
+                              Middle="?lang=ru&notGenre=sf&order=added", Repeated="lang=ru", Mixed=other + "&lang=ru")
     assert presets(b) == {"Combined": saved["Combined"], "Only": only}
     assert a.api("search?" + presets(a)["Direct"])["total"] == 4
     assert a.api("search?" + presets(a)["Only"])["total"] == 5
@@ -231,6 +234,7 @@ def check():
     a.api("collection", dict(name="Fresh only", newName="Offline"), 204)
     assert a.api("profile")["collectionCounts"] == {"Test": 1, "Offline": 0}
     a.api("collection", dict(name="Offline", remove=True), 204)
+    assert presets(a)["Mixed"] == "lang=ru"
     assert a.api("profile")["collectionCounts"] == {"Test": 1}
     print("PASS ZIP, history, author feed, collection rename, deletion, isolation and missing archives")
     return a

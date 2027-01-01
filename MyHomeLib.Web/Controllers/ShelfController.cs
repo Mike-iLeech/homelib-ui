@@ -202,12 +202,12 @@ public partial class ShelfController(ShelfStore store, LibrarySearchService sear
             return WebUtility.UrlDecode(pair[0]) == "shelf" ? WebUtility.UrlDecode(pair.ElementAtOrDefault(1) ?? "") : null;
         }
 
-        // Match URLSearchParams.get("shelf") and preserve every other parameter verbatim.
+        // Update even repeated shelf parameters, preserving unrelated parameters verbatim.
         var prefix = query.StartsWith('?') ? "?" : "";
         var parts = query[prefix.Length..].Split('&');
-        var i = Array.FindIndex(parts, part => ShelfValue(part) != null);
         var target = "list:" + oldName;
-        if (i < 0 || ShelfValue(parts[i]) != target) return query;
+        var i = Array.FindIndex(parts, part => ShelfValue(part) == target);
+        if (i < 0) return query;
         if (newName == null)
         {
             var remaining = string.Join('&', parts.Where(part => ShelfValue(part) != target));
