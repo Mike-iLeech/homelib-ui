@@ -31,6 +31,12 @@ public class DownloadController(
         if (!state.IsReady)
             return StatusCode(StatusCodes.Status503ServiceUnavailable, $"Library is not ready: {state.Message}");
 
+        var store = HttpContext.RequestServices.GetService<ShelfStore>();
+        // OPDS and plain download links carry neither header.
+        if (store != null && (Request.Headers.ContainsKey("X-Catalog") || Request.Headers.ContainsKey("X-Shelf"))
+            && (Request.Headers["X-Catalog"].FirstOrDefault() ?? "books") != store.Catalog)
+            return Conflict();
+
         var book = await search.GetBookAsync(uid, ct);
         if (book is null) return NotFound($"Unknown book {uid}.");
 
@@ -39,7 +45,7 @@ public class DownloadController(
             await downloads.DownloadAsync(book, zipped, HttpContext, ct);
             if (User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value is { } owner
                 && Request.Headers["X-Shelf"] == owner)
-                HttpContext.RequestServices.GetService<ShelfStore>()?.Record(owner, [book]);
+                store?.Record(owner, [book]);
             return new EmptyResult();
         }
         catch (TaskCanceledException) when (ct.IsCancellationRequested)

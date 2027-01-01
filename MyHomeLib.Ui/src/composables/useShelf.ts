@@ -74,7 +74,14 @@ export function useShelf(catalog: Catalog) {
     const bundleBusy = ref(false)
     const more = ref<{ series: string; part: number; parts: number }>()
     const marks = computed(() => new Map(profile.value?.marks?.map((m) => [m.uid, m])))
-    const lists = computed(() => Array.from(new Set(profile.value?.marks?.flatMap((m) => m.shelves))).sort())
+    const lists = computed(() =>
+        Array.from(
+            new Set([
+                ...(profile.value?.marks?.flatMap((m) => m.shelves) ?? []),
+                ...Object.keys(profile.value?.collectionCounts ?? {}),
+            ]),
+        ).sort(),
+    )
     const options = computed(() => ({
         favorites: tr("Избранное", "Favorites"),
         ...statuses(),
@@ -117,6 +124,7 @@ export function useShelf(catalog: Catalog) {
             if (next.collectionCounts) Object.freeze(next.collectionCounts)
             profile.value = next
             catalog.owner.value = next.id ?? ""
+            catalog.catalogVersion.value = next.index.catalog ?? "books"
             if (!next.index.ready || next.index.checked < next.index.total) timer = window.setTimeout(refresh, 30000)
         } catch {
             if (!disposed && request === seq) timer = window.setTimeout(refresh, 30000)
@@ -197,10 +205,15 @@ export function useShelf(catalog: Catalog) {
         try {
             const response = await fetch(endpoint + "bundle", {
                 method: "POST",
-                headers: { "Content-Type": "application/json", "X-Shelf": catalog.owner.value || "guest" },
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-Shelf": catalog.owner.value || "guest",
+                    "X-Catalog": catalog.catalogVersion.value,
+                },
                 body: JSON.stringify({ series, part, uids }),
             })
             if (!response.ok) {
+                if (response.status === 409) void refresh()
                 error.value =
                     response.status === 413
                         ? tr("Больше 512 МБ. Выберите меньше книг.", "Over 512 MB. Select fewer books.")

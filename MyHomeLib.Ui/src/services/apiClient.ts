@@ -130,7 +130,10 @@ export const apiClient = {
     async downloadBook(payload: Record<string, unknown>) {
         const response = payload.uid
             ? await fetch(`${getApiBase()}/download/${encodeURIComponent(String(payload.uid))}`, {
-                  headers: payload.owner ? { "X-Shelf": String(payload.owner) } : {},
+                  headers: {
+                      ...(payload.owner ? { "X-Shelf": String(payload.owner) } : {}),
+                      ...(payload.catalog ? { "X-Catalog": String(payload.catalog) } : {}),
+                  },
               })
             : await fetch(`${getApiBase()}/api/library/download`, {
                   method: "POST",
@@ -141,6 +144,7 @@ export const apiClient = {
 
         if (!response.ok) {
             const errorText = await response.text()
+            if (response.status === 409 && payload.catalog) window.location.reload()
             throw new Error(errorText || "Failed to download file")
         }
 

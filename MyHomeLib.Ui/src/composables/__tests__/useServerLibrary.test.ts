@@ -5,7 +5,7 @@ import { effectScope, nextTick, reactive } from "vue"
 import { setLocale } from "../../services/i18n"
 import { parseView } from "../catalogHistory"
 import { type Book, randomBook, useServerLibrary } from "../useServerLibrary"
-import { useLuckyBook } from "../useShelf"
+import { useLuckyBook, useShelf } from "../useShelf"
 
 const page = {
     page: 1,
@@ -33,6 +33,27 @@ afterEach(() => {
     scope.stop()
     vi.unstubAllGlobals()
     vi.useRealTimers()
+})
+
+it("keeps unavailable collections and sends the current catalog on downloads", async () => {
+    vi.stubGlobal("document", { addEventListener: vi.fn(), removeEventListener: vi.fn() })
+    vi.stubGlobal("localStorage", { getItem: vi.fn() })
+    const shelf = scope.run(() => useShelf(state))!
+    request.mockResolvedValueOnce(
+        Response.json({
+            id: "reader",
+            index: { ready: true, catalog: "books_switch_1" },
+            marks: [{ uid: "first", shelves: ["Active"] }],
+            collectionCounts: { Active: 1, Offline: 0 },
+        }),
+    )
+    await shelf.refresh()
+    expect(shelf.lists).toEqual(["Active", "Offline"])
+    request.mockResolvedValue(new Response(null, { status: 503 }))
+    await state.downloadBook(page.books[0] as Book)
+    shelf.select(["first"])
+    await shelf.bundle()
+    for (const call of [1, 2]) expect(request.mock.calls[call][1].headers["X-Catalog"]).toBe("books_switch_1")
 })
 
 it("loads only status on home and opens editions as a catalog link", async () => {

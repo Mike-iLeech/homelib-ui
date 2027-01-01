@@ -43,6 +43,7 @@ public partial class ShelfController
     {
         const int limit = 300;
         if (Request.Headers["X-Shelf"] != (Owner ?? "guest")) return Conflict();
+        if ((Request.Headers["X-Catalog"].FirstOrDefault() ?? "books") != store.Catalog) return Conflict();
         var books = new List<BookDocument>();
         if (body.Series is { } series)
         {

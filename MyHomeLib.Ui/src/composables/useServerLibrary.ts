@@ -67,6 +67,7 @@ export function useServerLibrary(home = false) {
     const hasExcludedGenres = computed(() => exact.value.some((f) => f.field === "genre" && f.exclude))
     const extra = ref<Record<string, string>>({})
     const owner = ref("")
+    const catalogVersion = ref("books")
     const selectedGenres = ref<string[]>([])
     const selectedYearFrom = ref<number | null>(null)
     const selectedYearTo = ref<number | null>(null)
@@ -352,7 +353,11 @@ export function useServerLibrary(home = false) {
         downloadingById[book.uid] = true
         error.value = ""
         try {
-            const { blob, fileName } = await apiClient.downloadBook({ uid: book.uid, owner: owner.value })
+            const { blob, fileName } = await apiClient.downloadBook({
+                uid: book.uid,
+                owner: owner.value,
+                catalog: catalogVersion.value,
+            })
             saveBlob(blob, fileName || `${book.file}.${book.ext}`)
         } catch {
             error.value = t("error.downloadFailed")
@@ -364,6 +369,7 @@ export function useServerLibrary(home = false) {
     return {
         bootstrap,
         owner,
+        catalogVersion,
         extra,
         update: (values: Record<string, string>) => {
             extra.value = { ...extra.value, ...values }

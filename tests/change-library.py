@@ -106,6 +106,15 @@ with tempfile.TemporaryDirectory() as folder:
         book = api("search?order=title")["books"][0]
         assert book["title"] == "Replaced" and book["uid"] == uid
         assert api("profile")["marks"] == []
+        for path, data in [("/download/" + uid, None), ("/api/shelf/bundle", json.dumps({"uids": [uid]}).encode())]:
+            stale = urllib.request.Request(url + path, data, {
+                "X-Shelf": owner, "X-Catalog": "books", "Content-Type": "application/json"})
+            try:
+                with client.open(stale, timeout=5):
+                    raise AssertionError("Downloaded a different book from a stale tab")
+            except urllib.error.HTTPError as error:
+                assert error.code == 409
+        assert api("profile")["marks"] == []
         api("mark", dict(mark, catalog="books"), 409)
         api("mark", mark, 409)
         api("mark", dict(mark, catalog=api("profile")["index"]["catalog"], status="want", stars=2, shelves=["Other"]), 204)
