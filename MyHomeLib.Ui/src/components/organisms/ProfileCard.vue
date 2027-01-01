@@ -6,6 +6,7 @@ import { apiClient } from "../../services/apiClient"
 
 const { shelf } = defineProps<{ shelf: Shelf }>()
 const profile = computed(() => shelf.profile!)
+const collectionLink = (name: string) => "?" + new URLSearchParams({ shelf: "list:" + name })
 const colors = { reading: "bg-indigo-500", want: "bg-sky-500", read: "bg-emerald-500", dropped: "bg-amber-500" }
 const editing = ref(false)
 const input = ref<HTMLInputElement>()
@@ -211,6 +212,47 @@ watch(query, (value, _, onCleanup) => {
             >
                 {{ tr("Сервер готовит полки…", "Preparing shelves…") }}
             </p>
+        </section>
+
+        <section data-test="profile-collections">
+            <h3 class="mb-2 font-semibold">
+                {{ tr("Мои подборки", "My collections") }}
+                <span class="text-base-content/65 ml-1">{{ shelf.lists.length }}</span>
+            </h3>
+            <p
+                v-if="!shelf.lists.length"
+                class="text-base-content/70 text-sm"
+            >
+                {{
+                    tr(
+                        "В карточке книги введите название подборки и нажмите «Сохранить».",
+                        "Enter a collection name on a book card and click Save.",
+                    )
+                }}
+            </p>
+            <ul
+                v-else
+                class="grid max-h-48 gap-1.5 overflow-y-auto"
+            >
+                <li
+                    v-for="name in shelf.lists"
+                    :key="name"
+                    class="min-w-0"
+                >
+                    <a
+                        class="bg-base-200 hover:bg-base-300 flex items-center gap-3 rounded-xl px-3 py-2 text-sm"
+                        :href="collectionLink(name)"
+                    >
+                        <span class="min-w-0 flex-1 font-medium wrap-anywhere">{{ name }}</span>
+                        <strong class="tabular-nums">{{ profile.collectionCounts?.[name] ?? "…" }}</strong>
+                        <span
+                            aria-hidden="true"
+                            class="text-base-content/60"
+                            >→</span
+                        >
+                    </a>
+                </li>
+            </ul>
         </section>
 
         <section>

@@ -42,6 +42,10 @@ public partial class ShelfController(ShelfStore store, LibrarySearchService sear
                    count(*) FILTER (WHERE favorite=1)
             FROM marks m JOIN books b ON b.uid=m.uid WHERE m.owner=@p0
             """, Owner);
+        using var collections = db.Sql("""
+            SELECT s.value, count(b.uid) FROM marks m CROSS JOIN json_each(m.shelves) s
+            LEFT JOIN books b ON b.uid=m.uid WHERE m.owner=@p0 GROUP BY s.value
+            """, Owner);
         using var follows = db.Sql("SELECT author FROM follows WHERE owner=@p0 ORDER BY author", Owner);
         using var presets = db.Sql("SELECT name,query FROM presets WHERE owner=@p0 ORDER BY name", Owner);
         return Ok(new
@@ -54,6 +58,7 @@ public partial class ShelfController(ShelfStore store, LibrarySearchService sear
                 reading = r.GetInt64(0), want = r.GetInt64(1), read = r.GetInt64(2),
                 dropped = r.GetInt64(3), favorites = r.GetInt64(4)
             }).Single() : null,
+            collectionCounts = store.Ready ? collections.Rows(r => (r.GetString(0), r.GetInt64(1))).ToDictionary() : null,
             marks = marks.Rows(r => new
             {
                 uid = r.GetString(0), favorite = r.GetBoolean(1), status = r.GetString(2),

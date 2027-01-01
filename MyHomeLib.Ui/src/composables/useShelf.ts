@@ -27,6 +27,7 @@ type Profile = {
     name?: string
     marks?: Mark[]
     counts?: Record<keyof ReturnType<typeof statuses> | "favorites", number> | null
+    collectionCounts?: Record<string, number> | null
     favoriteAuthors?: string[]
     follows?: string[]
     presets?: { name: string; query: string }[]

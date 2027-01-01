@@ -108,6 +108,11 @@ def check():
     assert b.api("profile")["favoriteAuthors"] == []
     assert a.api("profile")["counts"] == dict(read=1, reading=0, want=0, dropped=0, favorites=1)
     assert not any(b.api("profile")["counts"].values())
+    special = "На лето + море & #1"
+    a.api("mark", dict(mark, shelves=["Test", special, special]), 204)
+    assert a.api("profile")["collectionCounts"] == {"Test": 1, special: 1}
+    assert a.api("search?" + urllib.parse.urlencode({"shelf": "list:" + special}))["total"] == 1
+    assert b.api("profile")["collectionCounts"] == {}
     for status in ("reading", "want", "dropped", "read"):
         a.api("mark", dict(mark, status=status), 204)
         counts = a.api("profile")["counts"]
@@ -133,6 +138,7 @@ def check():
     a.api("mark", mark, 401)
     a.api("favorite-author", writer, 401)
     assert "counts" not in a.api("profile")
+    assert "collectionCounts" not in a.api("profile")
     a.login("USER", False)
     assert a.api("profile")["marks"][0]["stars"] == 5
     print("PASS login, logout, CSRF header, personal filters and account isolation")
@@ -153,14 +159,16 @@ def check():
     assert a.api("search?author=Test%20Writer&order=title")["total"] == 4
     assert b.api("search?shelf=feed")["total"] == 0
     fresh_uid = a.api("search?shelf=feed")["books"][0]["uid"]
-    a.api("mark", dict(mark, uid=fresh_uid), 204)
+    a.api("mark", dict(mark, uid=fresh_uid, shelves=["Test", "Fresh only"]), 204)
+    assert a.api("profile")["collectionCounts"] == {"Test": 2, "Fresh only": 1}
     assert a.api("profile")["counts"]["read"] == 2
     (root / "3.zip").unlink()
     wait_for(lambda: a.api("search?shelf=feed")["total"] == 0, attempts=165)
     assert a.api("search?q=fresh&order=title")["total"] == 0
     assert a.api("search?author=Test%20Writer&order=title")["total"] == 3
     assert a.api("profile")["counts"]["read"] == a.api("profile")["counts"]["favorites"] == 1
-    print("PASS ZIP, series, history, new arrival, author feed, removal")
+    assert a.api("profile")["collectionCounts"] == {"Test": 1, "Fresh only": 0}
+    print("PASS ZIP, series, history, new arrival, author feed, collections, removal")
     return a
 
 
