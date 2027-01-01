@@ -161,6 +161,13 @@ export function useShelf(catalog: Catalog) {
             busy.value = false
         }
     }
+    async function changeCollection(name: string, newName: string | null) {
+        const owner = catalog.owner.value
+        if (!(await send("collection", { name, newName, remove: newName === null }))) return false
+        if (owner === catalog.owner.value && catalog.extra.value.shelf === "list:" + name)
+            catalog.update({ shelf: newName === null ? "" : "list:" + newName })
+        return true
+    }
     async function bundle(series?: string, part = 1) {
         if (bundleBusy.value) return
         const uids = series ? [] : [...selected.value]
@@ -209,6 +216,7 @@ export function useShelf(catalog: Catalog) {
         more,
         refresh,
         send,
+        changeCollection,
         bundle,
         follow,
         favoriteAuthors: computed(() => profile.value?.favoriteAuthors ?? []),

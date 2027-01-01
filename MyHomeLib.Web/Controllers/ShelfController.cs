@@ -133,6 +133,42 @@ public partial class ShelfController(ShelfStore store, LibrarySearchService sear
         return NoContent();
     }
 
+    public record CollectionChange(string Name, string? NewName, bool Remove);
+
+    [HttpPost("collection"), Authorize, RequestSizeLimit(4096)]
+    public IActionResult ChangeCollection(CollectionChange body)
+    {
+        if (!Current) return Conflict();
+        var next = body.NewName?.Trim();
+        if (!ValidName(body.Name) || (body.Remove ? body.NewName != null : !ValidName(body.NewName) || next == body.Name))
+            return BadRequest();
+
+        using var db = store.Open();
+        using var tx = db.BeginTransaction();
+        if (!body.Remove)
+        {
+            using var exists = db.Sql("""
+                SELECT 1 FROM marks m, json_each(m.shelves) s
+                WHERE m.owner=@p0 AND s.value=@p1 LIMIT 1
+                """, Owner, next);
+            exists.Transaction = tx;
+            if (exists.ExecuteScalar() != null) return Conflict();
+        }
+
+        // Include marks for temporarily missing archives so an old name cannot reappear.
+        using var change = db.Sql("""
+            UPDATE marks SET shelves=(
+                SELECT json_group_array(CASE WHEN value=@p1 THEN @p2 ELSE value END)
+                FROM json_each(marks.shelves) WHERE @p2 IS NOT NULL OR value<>@p1
+            )
+            WHERE owner=@p0 AND EXISTS (SELECT 1 FROM json_each(marks.shelves) WHERE value=@p1)
+            """, Owner, body.Name, next);
+        change.Transaction = tx;
+        if (change.ExecuteNonQuery() == 0) return NotFound();
+        tx.Commit();
+        return NoContent();
+    }
+
     public record Preference(string Name, string? Query, bool Remove);
 
     [HttpPost("favorite-author"), Authorize, RequestSizeLimit(4096)]

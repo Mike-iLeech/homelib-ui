@@ -7,6 +7,39 @@ import { apiClient } from "../../services/apiClient"
 const { shelf } = defineProps<{ shelf: Shelf }>()
 const profile = computed(() => shelf.profile!)
 const collectionLink = (name: string) => "?" + new URLSearchParams({ shelf: "list:" + name })
+const collection = ref<{ name: string; draft: string; remove: boolean }>()
+const collectionInput = ref<HTMLInputElement>()
+const cancelButton = ref<HTMLButtonElement>()
+const duplicate = computed(() => {
+    const item = collection.value
+    return item && !item.remove && item.draft.trim() !== item.name && shelf.lists.includes(item.draft.trim())
+})
+
+watch(
+    () => shelf.lists,
+    (lists) => {
+        if (collection.value && !lists.includes(collection.value.name)) collection.value = undefined
+    },
+)
+
+async function editCollection(name: string, remove: boolean) {
+    collection.value = { name, draft: name, remove }
+    await nextTick()
+    if (remove) cancelButton.value?.focus()
+    else {
+        collectionInput.value?.focus()
+        collectionInput.value?.select()
+    }
+}
+
+async function saveCollection() {
+    const item = collection.value
+    if (!item || shelf.busy || duplicate.value) return
+    const next = item.remove ? null : item.draft.trim()
+    if (next === "" || next === item.name) return
+    if (await shelf.changeCollection(item.name, next)) collection.value = undefined
+}
+
 const colors = { reading: "bg-indigo-500", want: "bg-sky-500", read: "bg-emerald-500", dropped: "bg-amber-500" }
 const editing = ref(false)
 const input = ref<HTMLInputElement>()
@@ -230,6 +263,75 @@ watch(query, (value, _, onCleanup) => {
                     )
                 }}
             </p>
+            <form
+                v-else-if="collection"
+                class="bg-base-200 grid gap-2 rounded-xl p-3 text-sm"
+                @keydown.esc.stop.prevent="!shelf.busy && (collection = undefined)"
+                @submit.prevent="saveCollection"
+            >
+                <div
+                    v-if="collection.remove"
+                    class="wrap-anywhere"
+                    role="alert"
+                >
+                    <p class="font-semibold">
+                        {{ tr("Удалить подборку", "Delete collection") }} «{{ collection.name }}»?
+                    </p>
+                    <p class="text-base-content/70 mt-1">
+                        {{
+                            tr(
+                                "Книги, отметки и другие подборки сохранятся.",
+                                "Books, marks and other collections will be kept.",
+                            )
+                        }}
+                    </p>
+                </div>
+                <label
+                    v-else
+                    class="grid gap-1"
+                >
+                    {{ tr("Новое название подборки", "New collection name") }}
+                    <input
+                        ref="collectionInput"
+                        v-model="collection.draft"
+                        :aria-invalid="!!duplicate"
+                        class="input input-sm w-full"
+                        :disabled="shelf.busy"
+                        maxlength="200"
+                        required
+                    />
+                </label>
+                <p
+                    v-if="duplicate"
+                    class="text-error"
+                    role="alert"
+                >
+                    {{ tr("Подборка с таким названием уже есть.", "A collection with this name already exists.") }}
+                </p>
+                <div class="flex flex-wrap justify-end gap-2">
+                    <button
+                        ref="cancelButton"
+                        class="btn btn-ghost btn-sm"
+                        :disabled="shelf.busy"
+                        type="button"
+                        @click="collection = undefined"
+                    >
+                        {{ tr("Отмена", "Cancel") }}
+                    </button>
+                    <button
+                        class="btn btn-sm"
+                        :class="collection.remove ? 'btn-error' : 'btn-primary'"
+                        :disabled="
+                            shelf.busy ||
+                            (!collection.remove &&
+                                (!collection.draft.trim() || collection.draft.trim() === collection.name || duplicate))
+                        "
+                        type="submit"
+                    >
+                        {{ collection.remove ? tr("Удалить", "Delete") : tr("Сохранить", "Save") }}
+                    </button>
+                </div>
+            </form>
             <ul
                 v-else
                 class="grid max-h-48 gap-1.5 overflow-y-auto"
@@ -237,10 +339,10 @@ watch(query, (value, _, onCleanup) => {
                 <li
                     v-for="name in shelf.lists"
                     :key="name"
-                    class="min-w-0"
+                    class="bg-base-200 flex min-w-0 items-center rounded-xl pr-1"
                 >
                     <a
-                        class="bg-base-200 hover:bg-base-300 flex items-center gap-3 rounded-xl px-3 py-2 text-sm"
+                        class="hover:bg-base-300 flex min-w-0 flex-1 items-center gap-2 rounded-xl px-3 py-2 text-sm"
                         :href="collectionLink(name)"
                     >
                         <span class="min-w-0 flex-1 font-medium wrap-anywhere">{{ name }}</span>
@@ -251,6 +353,47 @@ watch(query, (value, _, onCleanup) => {
                             >→</span
                         >
                     </a>
+                    <button
+                        :aria-label="tr('Переименовать подборку', 'Rename collection') + ' · ' + name"
+                        class="btn btn-sm btn-ghost btn-square"
+                        :disabled="shelf.busy"
+                        :title="tr('Переименовать', 'Rename')"
+                        type="button"
+                        @click="editCollection(name, false)"
+                    >
+                        <svg
+                            aria-hidden="true"
+                            class="size-4"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-linejoin="round"
+                            stroke-width="1.8"
+                            viewBox="0 0 24 24"
+                        >
+                            <path d="M15 5l4 4M4 16L17 3a2.83 2.83 0 0 1 4 4L8 20l-5 1z" />
+                        </svg>
+                    </button>
+                    <button
+                        :aria-label="tr('Удалить подборку', 'Delete collection') + ' · ' + name"
+                        class="btn btn-sm btn-ghost btn-square text-error"
+                        :disabled="shelf.busy"
+                        :title="tr('Удалить', 'Delete')"
+                        type="button"
+                        @click="editCollection(name, true)"
+                    >
+                        <svg
+                            aria-hidden="true"
+                            class="size-4"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            stroke-width="1.8"
+                            viewBox="0 0 24 24"
+                        >
+                            <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" />
+                        </svg>
+                    </button>
                 </li>
             </ul>
         </section>

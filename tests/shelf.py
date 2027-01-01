@@ -113,6 +113,15 @@ def check():
     assert a.api("profile")["collectionCounts"] == {"Test": 1, special: 1}
     assert a.api("search?" + urllib.parse.urlencode({"shelf": "list:" + special}))["total"] == 1
     assert b.api("profile")["collectionCounts"] == {}
+    rename = dict(name="Test", newName="  Романы #1 & +  ")
+    a.api("collection", rename, 409, False)
+    b.api("collection", rename, 404)
+    a.api("collection", dict(name="Test"), 400)
+    a.api("collection", dict(rename, remove=True), 400)
+    for invalid in (" ", "Test", "x" * 201, "a\nb"):
+        a.api("collection", dict(rename, newName=invalid), 400)
+    a.api("collection", dict(rename, newName=special), 409)
+    assert a.api("profile")["collectionCounts"] == {"Test": 1, special: 1}
     for status in ("reading", "want", "dropped", "read"):
         a.api("mark", dict(mark, status=status), 204)
         counts = a.api("profile")["counts"]
@@ -136,6 +145,7 @@ def check():
     assert not any(b.api("profile")[k] for k in ["marks", "follows", "presets"])
     a.api("logout", {}, 204)
     a.api("mark", mark, 401)
+    a.api("collection", dict(name="Test", remove=True), 401)
     a.api("favorite-author", writer, 401)
     assert "counts" not in a.api("profile")
     assert "collectionCounts" not in a.api("profile")
@@ -161,6 +171,21 @@ def check():
     fresh_uid = a.api("search?shelf=feed")["books"][0]["uid"]
     a.api("mark", dict(mark, uid=fresh_uid, shelves=["Test", "Fresh only"]), 204)
     assert a.api("profile")["collectionCounts"] == {"Test": 2, "Fresh only": 1}
+    b.api("mark", mark, 204)
+    before = a.api("profile")["marks"]
+    a.api("collection", rename, 204)
+    renamed = rename["newName"].strip()
+    assert a.api("profile")["collectionCounts"] == {renamed: 2, "Fresh only": 1}
+    assert a.api("search?" + urllib.parse.urlencode({"shelf": "list:" + renamed}))["total"] == 2
+    assert a.api("search?shelf=list:Test")["total"] == 0
+    a.api("collection", dict(name=renamed, remove=True), 204)
+    assert a.api("profile")["collectionCounts"] == {"Fresh only": 1}
+    assert b.api("profile")["collectionCounts"] == {"Test": 1}
+    for item in before:
+        item["shelves"] = [s for s in item["shelves"] if s != "Test"]
+    assert a.api("profile")["marks"] == before
+    for book in (uid, fresh_uid):
+        a.api("mark", dict(mark, uid=book, shelves=["Test"] + (["Fresh only"] if book == fresh_uid else [])), 204)
     assert a.api("profile")["counts"]["read"] == 2
     (root / "3.zip").unlink()
     wait_for(lambda: a.api("search?shelf=feed")["total"] == 0, attempts=165)
@@ -168,7 +193,11 @@ def check():
     assert a.api("search?author=Test%20Writer&order=title")["total"] == 3
     assert a.api("profile")["counts"]["read"] == a.api("profile")["counts"]["favorites"] == 1
     assert a.api("profile")["collectionCounts"] == {"Test": 1, "Fresh only": 0}
-    print("PASS ZIP, series, history, new arrival, author feed, collections, removal")
+    a.api("collection", dict(name="Fresh only", newName="Offline"), 204)
+    assert a.api("profile")["collectionCounts"] == {"Test": 1, "Offline": 0}
+    a.api("collection", dict(name="Offline", remove=True), 204)
+    assert a.api("profile")["collectionCounts"] == {"Test": 1}
+    print("PASS ZIP, history, author feed, collection rename, deletion, isolation and missing archives")
     return a
 
 
