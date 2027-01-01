@@ -71,7 +71,8 @@ def compose(config, *args, **kwargs):
     if isinstance(config, dict):
         project = config
         config = "-"
-        kwargs.update(input=compose_json(project).encode(), stdout=subprocess.DEVNULL)
+        kwargs["input"] = compose_json(project).encode()
+        kwargs.setdefault("stdout", subprocess.DEVNULL)
     else:
         project = json.loads(config.read_text())
     # A failed CIFS mount can include the driver options in Docker's error output.
@@ -122,6 +123,7 @@ def configure(path, name, password, repeat, port="5080", *, smb_user="", smb_pas
                              MEILI_ENV="production", MEILI_MASTER_KEY=key, MEILI_NO_ANALYTICS="true",
                              MEILI_MAX_INDEXING_MEMORY="384Mb", MEILI_MAX_INDEXING_THREADS="1")))
     project = dict(name="homelib-" + secrets.token_hex(8), services=services, volumes=volumes)
+    project["x-library"] = dict(path=path.strip(), login=smb_user.strip(), revision=secrets.token_hex(8))
 
     # Publish the configuration only after the actual image can read the mount and create the owner.
     with tempfile.TemporaryDirectory(prefix=".homelib-", dir=ROOT) as folder:
@@ -246,7 +248,10 @@ def main():
                       getpass.getpass("Повторите пароль администратора: "), smb_user=user, smb_password=secret)
         else:
             wizard(args.library)
-    compose(CONFIG, "up", "-d")
+    from manage import enable, project_lock
+    with project_lock(CONFIG):
+        enable(CONFIG)
+        compose(CONFIG, "up", "-d")
     print("MyHomeLib запущен на порту 5080. Первая индексация может занять несколько минут.")
 
 

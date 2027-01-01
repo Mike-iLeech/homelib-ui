@@ -18,7 +18,8 @@ if (args is ["setup"]) return FirstRun.Configure();
 
 // The index command runs without a web host: it builds the search index and exits, so
 // index population can be scripted instead of being a side effect of starting the server.
-var indexOnly = LibraryCli.IsIndexCommand(args);
+var prepare = args is ["prepare"];
+var indexOnly = prepare || LibraryCli.IsIndexCommand(args);
 
 if (LibraryCli.IsHelpRequest(args))
 {
@@ -27,6 +28,12 @@ if (LibraryCli.IsHelpRequest(args))
 }
 
 var builder = WebApplication.CreateBuilder(args);
+
+if (prepare)
+{
+    Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+    builder.Configuration["Library:InpxPath"] = FirstRun.FindIndex();
+}
 
 if (indexOnly && LibraryCli.WantsForce(args))
     builder.Configuration["Library:ForceReindex"] = "true";
@@ -130,6 +137,14 @@ if (indexOnly)
     using var indexCancellation = new CancellationTokenSource();
     Console.CancelKeyPress += (_, e) => { e.Cancel = true; indexCancellation.Cancel(); };
 
+    if (prepare)
+    {
+        var indexer = app.Services.GetRequiredService<LibraryIndexerService>();
+        var outcome = await indexer.IndexAsync(indexCancellation.Token, monitor: true, prepare: true);
+        if (outcome != IndexOutcome.Rebuilt) return LibraryCli.ExitFailed;
+        Console.WriteLine(app.Configuration["Library:InpxPath"]);
+        return LibraryCli.ExitSuccess;
+    }
     return await LibraryCli.RunIndexAsync(app.Services, indexCancellation.Token);
 }
 

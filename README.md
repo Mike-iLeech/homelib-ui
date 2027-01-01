@@ -35,6 +35,14 @@ python3 install.py --terminal --library '//NAS/Books/Flibusta'
 - Для обновления этой установки обновите исходники и снова выполните `python3 install.py`. Папка `.homelib` содержит конфигурацию и ключ поиска. Сохраняйте её и тома Docker `shelf` (учётные записи и полки) и `search` (индекс). Если том учётных записей утерян, установщик прервёт обновление до его восстановления. Не публикуйте конфигурацию. Команда `docker compose -f .homelib/compose.json ps` покажет состояние сервисов.
 - Это отдельная установка на свободном порту 5080. Она не переносит существующие данные из вручную настроенного Compose и не назначает администратором первого зарегистрировавшегося пользователя.
 
+### Смена библиотеки без переустановки
+
+Войдите администратором и откройте в профиле **Подключение библиотеки**. Укажите новую папку на сервере или сетевой путь. Для защищённой шары введите логин и пароль SMB заново. Для перехода на гостевой доступ снимите флажок. Подтвердите действие паролем администратора MyHomeLib и нажмите **Проверить и подключить**. Для передачи паролей используйте HTTPS или SSH-туннель.
+
+Приложение проверяет папку и строит отдельный индекс. До переключения старая библиотека остаётся доступной. Нужен запас диска под второй индекс. При переключении контейнер приложения ненадолго перезапускается, затем личные полки сверяются с новым каталогом. Учётные записи, отметки и сохранённые поиски остаются в прежней базе. Статус можно посмотреть, снова открыв профиль. Если новая папка не прошла проверку, прежняя конфигурация сохраняется.
+
+При обновлении старой установки, созданной через `install.py`, один раз запустите обновлённый установщик без параметров. Он подключит локальный помощник `manage.py`. На Linux с systemd помощник работает как служба от имени пользователя установки. Для пользовательской службы понадобится действующий сеанс systemd или включённый linger. Без systemd запустите `python3 manage.py` из каталога установки под тем же пользователем и оставьте процесс работающим. Помощник использует доступ к Docker на сервере и локальный Unix-сокет в `.homelib/control`. Веб-контейнер не получает сокет Docker. Защитите каталог установки от записи посторонними пользователями.
+
 ## Как работает вариант с BitTorrent
 
 Библиотека Флибусты — один большой торрент (~500 ГБ), содержащий тысячи ZIP-архивов с книгами в формате FB2, а также INPX-файл с метаданными всех книг.
@@ -457,6 +465,8 @@ A self-hosted web application for searching and downloading books from the [Flib
 On a Linux host with local Docker Engine, Compose v2+, Git and Python 3.10+, clone the `feature/hp-library` branch of `Mike-iLeech/homelib-ui`. Run `python3 install.py` and open the one-time loopback link, or use `python3 install.py --terminal` over SSH. Optionally add `--library /srv/books` or `--library '//NAS/Books'` to skip the path prompt. Create the administrator before opening the site on port 5080.
 
 The read-only folder needs one INPX and FB2 ZIPs. SMB 3.1.1 supports guest access or a separate username (optionally `DOMAIN\user`) and password. Docker administrators can see credentials in the external volume options. Keep that volume and use a stable server IP. If the credentials contain commas, mount the share on the host first. Use a trusted network, as the catalog and downloads are public. Keep `.homelib` and the Docker volumes. Rerun the same installer without arguments after updating the sources. The torrent configuration below is separate.
+
+Administrators can change the library folder and SMB credentials under **Profile → Library connection**. Confirm with the administrator password over HTTPS or an SSH tunnel. The old catalog remains available while a separate index is built. Allow disk space for both indexes and a short application restart. The installer configures a local systemd helper with Docker access. Without systemd, keep `python3 manage.py` running as the installer user. The web container only sees the helper's Unix socket.
 
 ## How the BitTorrent version works
 

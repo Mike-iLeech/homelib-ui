@@ -44,7 +44,7 @@ class SmbSetup(unittest.TestCase):
                     elif "setup" in args:
                         stage = "setup"
                         self.assertNotIn(PASSWORD, kw["input"])
-                        self.assertNotIn("reader", Path(args[args.index("-f") + 1]).read_text())
+                        self.assertNotIn("password=", Path(args[args.index("-f") + 1]).read_text())
                     elif "run" in args:
                         stage = "mount"
                         self.assertEqual(args[args.index("-f") + 1], "-")
@@ -90,7 +90,7 @@ class SmbSetup(unittest.TestCase):
         with patch.object(sys, "argv", ["install.py", "--terminal", "--library", SHARE]), \
                 patch.object(sys.stdin, "isatty", return_value=True), patch("os.umask"), \
                 patch("install.CONFIG") as config, patch("subprocess.run"), patch("install.compose"), \
-                patch("install.configure") as setup, patch("builtins.print"):
+                patch("install.configure") as setup, patch("manage.enable"), patch("manage.project_lock"), patch("builtins.print"):
             config.exists.return_value = config.parent.exists.return_value = False
             install.main()
             setup.assert_called_once_with(SHARE, "Admin", "admin-only", "admin-only",

@@ -7,7 +7,7 @@ using MyHomeLib.Web.Services;
 
 namespace MyHomeLib.Web;
 
-// Only the installer's one-shot container runs this command, before publishing any HTTP port.
+// Run only in one-shot containers, without publishing an HTTP port.
 internal static class FirstRun
 {
     internal static int Configure()
@@ -23,24 +23,9 @@ internal static class FirstRun
         if (credentials is not [string name, string password] || !ShelfStore.ValidCredentials(name, password))
             return Fail("Проверьте имя и пароль администратора.");
 
-        var files = new DirectoryInfo("/library").EnumerateFiles()
-            .Where(f => !f.Attributes.HasFlag(FileAttributes.ReparsePoint) && !f.Name.Any(char.IsControl)
-                && f.Name.IndexOfAny(['\\', ':']) < 0).ToArray();
-        var indexes = files.Where(f => f.Extension.Equals(".inpx", StringComparison.OrdinalIgnoreCase)).ToArray();
-        if (indexes.Length != 1)
-            return Fail("В папке с архивами должен быть один файл .inpx.");
-        try
-        {
-            using var stream = indexes[0].OpenRead();
-            if (!InpxReader.ReadLibrary(stream, new(), includeDeleted: true).Any())
-                return Fail("В INPX нет книг.");
-        }
-        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
-        {
-            return Fail("Не удалось прочитать INPX.");
-        }
-        if (!files.Any(f => f.Extension.Equals(".zip", StringComparison.OrdinalIgnoreCase) && HasBooks(f)))
-            return Fail("Не найден доступный ZIP с книгами FB2.");
+        string index;
+        try { index = FindIndex(); }
+        catch (InvalidDataException error) { return Fail(error.Message); }
 
         using var store = new ShelfStore("/data");
         using var db = store.Open();
@@ -55,8 +40,31 @@ internal static class FirstRun
         admin.Transaction = tx;
         admin.ExecuteNonQuery();
         tx.Commit();
-        Console.WriteLine(indexes[0].FullName);
+        Console.WriteLine(index);
         return 0;
+    }
+
+    internal static string FindIndex()
+    {
+        var files = new DirectoryInfo("/library").EnumerateFiles()
+            .Where(f => !f.Attributes.HasFlag(FileAttributes.ReparsePoint) && !f.Name.Any(char.IsControl)
+                && f.Name.IndexOfAny(['\\', ':']) < 0).ToArray();
+        var indexes = files.Where(f => f.Extension.Equals(".inpx", StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (indexes.Length != 1)
+            throw new InvalidDataException("В папке с архивами должен быть один файл .inpx.");
+        try
+        {
+            using var stream = indexes[0].OpenRead();
+            if (!InpxReader.ReadLibrary(stream, new(), includeDeleted: true).Any())
+                throw new InvalidDataException("В INPX нет книг.");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidDataException("Не удалось прочитать INPX.", e);
+        }
+        if (!files.Any(f => f.Extension.Equals(".zip", StringComparison.OrdinalIgnoreCase) && HasBooks(f)))
+            throw new InvalidDataException("Не найден доступный ZIP с книгами FB2.");
+        return indexes[0].FullName;
     }
 
     private static bool HasBooks(FileInfo archive)

@@ -133,7 +133,7 @@ public partial class LibraryIndexerService(
     /// Runs one indexing pass. Public so the <c>index</c> command can drive it without a web
     /// host; the hosted service is just this method on a background thread.
     /// </summary>
-    public async Task<IndexOutcome> IndexAsync(CancellationToken ct, bool monitor = false)
+    public async Task<IndexOutcome> IndexAsync(CancellationToken ct, bool monitor = false, bool prepare = false)
     {
         if (!monitor && MonitorsLocalFiles && _config.RemoveMissingArchives)
             throw new InvalidOperationException("The INPX-only index command cannot update a library with RemoveMissingArchives. Use the web service with Library__ForceReindex=true for a rebuild.");
@@ -152,6 +152,10 @@ public partial class LibraryIndexerService(
         // delete and the write, two indexers racing — and trusting the record then serves a
         // library with nothing in it while cheerfully reporting a full count. Ask the index.
         var documentsHeld = await meili.CountDocumentsAsync(meili.IndexUid, ct);
+
+        // A switch must validate the entire replacement in its own empty index.
+        if (prepare && (!MonitorsLocalFiles || stored != null || documentsHeld != 0))
+            throw new InvalidOperationException("Expected a fresh local index.");
 
         // A crash between deleting UIDs and publishing the new total is recoverable.
         if (monitor && stored?.LocalZips?.ContainsValue(Removing) == true && documentsHeld > 0)
@@ -290,7 +294,7 @@ public partial class LibraryIndexerService(
             state.Set(IndexPhase.Indexing, "Indexing local archives");
             using var stream = new MemoryStream(inpx, writable: false);
             var next = new IndexStateDocument { SchemaVersion = DocumentSchemaVersion };
-            if (documentsHeld == 0)
+            if (documentsHeld == 0 && !prepare)
                 await ApplyInpxAsync(next, stable, stream, fingerprint, ct);
             else
             {
