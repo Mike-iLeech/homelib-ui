@@ -12,7 +12,8 @@ function clearFeedback() {
     saved.value = false
 }
 
-function reset() {
+function onToggle(event: Event) {
+    if ((event.target as HTMLDetailsElement).open) return
     form.value?.reset()
     clearFeedback()
 }
@@ -41,7 +42,7 @@ async function save() {
     <details
         class="border-base-content/15 rounded-xl border p-3"
         data-test="change-password"
-        @toggle="reset"
+        @toggle="onToggle"
     >
         <summary class="cursor-pointer font-semibold">{{ tr("Сменить пароль", "Change password") }}</summary>
         <form
