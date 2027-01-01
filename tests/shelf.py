@@ -198,11 +198,21 @@ def check():
     a.api("mark", stale, 204)
     a.api("mark", dict(stale, shelves=["Test", "Another"]), 412)
     assert a.api("profile")["collectionCounts"] == {renamed: 2, "Fresh only": 1}
+    a.api("preset", dict(name="Repeated", query=encoded + "&lang=ru&" + encoded), 204)
     a.api("collection", dict(name=renamed, newName=special), 204)
     assert presets(a)["Combined"] == prefix + urllib.parse.urlencode({"shelf": "list:" + special})
+    only = urllib.parse.urlencode({"shelf": "list:" + special})
+    a.api("preset", dict(name="Only", query=only), 204)
+    a.api("preset", dict(name="Middle", query="?lang=ru&" + only + "&notGenre=sf&order=added"), 204)
+    assert presets(a)["Repeated"] == only + "&lang=ru&" + only
+    b.api("preset", dict(name="Only", query=only), 204)
     a.api("collection", dict(name=special, remove=True), 204)
-    assert presets(a)["Combined"] == prefix + urllib.parse.urlencode({"shelf": "list:" + special})
-    print("PASS saved search rename, filters, special characters, collision and ownership")
+    assert presets(a) == dict(saved, Combined=prefix[:-1], Direct="lang=ru", Only="",
+                              Middle="?lang=ru&notGenre=sf&order=added", Repeated="lang=ru")
+    assert presets(b) == {"Combined": saved["Combined"], "Only": only}
+    assert a.api("search?" + presets(a)["Direct"])["total"] == 4
+    assert a.api("search?" + presets(a)["Only"])["total"] == 5
+    print("PASS saved search rename and removal, filters, special characters, collision and ownership")
     a.api("mark", stale, 204)
     assert a.api("profile")["collectionCounts"] == {"Fresh only": 1}
     assert b.api("profile")["collectionCounts"] == {"Test": 1}
@@ -259,6 +269,8 @@ with TemporaryDirectory() as folder, container("-p", "127.0.0.1::8080", "-e", "M
         wait_for(lambda: client.api("profile")["index"]["ready"])
         assert client.api("search?shelf=favorites")["total"] == 1
         assert client.api("profile")["favoriteAuthors"] == ["Other Author", "Test Writer"]
+        restored = {p["name"]: p["query"] for p in client.api("profile")["presets"]}
+        assert restored["Only"] == "" and restored["Direct"] == "lang=ru"
         assert client.api("profile")["index"]["checked"] == 4
         assert client.api("search?q=zero&order=added")["total"] == 1
         assert client.api("search?days=7")["total"] == 0

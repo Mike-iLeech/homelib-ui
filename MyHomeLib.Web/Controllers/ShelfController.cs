@@ -179,39 +179,44 @@ public partial class ShelfController(ShelfStore store, LibrarySearchService sear
             """, Owner, body.Name, next);
         change.Transaction = tx;
         if (change.ExecuteNonQuery() == 0) return NotFound();
-        if (next != null)
+
+        using var presets = db.Sql("SELECT name,query FROM presets WHERE owner=@p0", Owner);
+        presets.Transaction = tx;
+        foreach (var (name, query) in presets.Rows(r => (r.GetString(0), r.GetString(1))))
         {
-            using var presets = db.Sql("SELECT name,query FROM presets WHERE owner=@p0", Owner);
-            presets.Transaction = tx;
-            foreach (var (name, query) in presets.Rows(r => (r.GetString(0), r.GetString(1))))
-            {
-                var renamed = RenamePresetShelf(query, body.Name, next);
-                if (renamed == query) continue;
-                using var update = db.Sql("UPDATE presets SET query=@p2 WHERE owner=@p0 AND name=@p1", Owner, name, renamed);
-                update.Transaction = tx;
-                update.ExecuteNonQuery();
-            }
+            var updated = UpdatePresetShelf(query, body.Name, next);
+            if (updated == query) continue;
+            using var update = db.Sql("UPDATE presets SET query=@p2 WHERE owner=@p0 AND name=@p1", Owner, name, updated);
+            update.Transaction = tx;
+            update.ExecuteNonQuery();
         }
         tx.Commit();
         return NoContent();
     }
 
-    private static string RenamePresetShelf(string query, string oldName, string newName)
+    private static string UpdatePresetShelf(string query, string oldName, string? newName)
     {
-        // Match URLSearchParams.get("shelf") and preserve every other parameter verbatim.
-        var parts = query.Split('&');
-        for (var i = 0; i < parts.Length; i++)
+        static string? ShelfValue(string part)
         {
-            var part = parts[i];
-            var keyStart = i == 0 && part.StartsWith('?') ? 1 : 0;
-            var separator = part.IndexOf('=');
-            var key = separator < 0 ? part[keyStart..] : part[keyStart..separator];
-            if (WebUtility.UrlDecode(key) != "shelf") continue;
-            if (separator < 0 || WebUtility.UrlDecode(part[(separator + 1)..]) != "list:" + oldName) break;
-            parts[i] = part[..(separator + 1)] + WebUtility.UrlEncode("list:" + newName);
-            return string.Join('&', parts);
+            var pair = part.Split('=', 2);
+            return WebUtility.UrlDecode(pair[0]) == "shelf" ? WebUtility.UrlDecode(pair.ElementAtOrDefault(1) ?? "") : null;
         }
-        return query;
+
+        // Match URLSearchParams.get("shelf") and preserve every other parameter verbatim.
+        var prefix = query.StartsWith('?') ? "?" : "";
+        var parts = query[prefix.Length..].Split('&');
+        var i = Array.FindIndex(parts, part => ShelfValue(part) != null);
+        var target = "list:" + oldName;
+        if (i < 0 || ShelfValue(parts[i]) != target) return query;
+        if (newName == null)
+        {
+            var remaining = string.Join('&', parts.Where(part => ShelfValue(part) != target));
+            return remaining.Length == 0 ? "" : prefix + remaining;
+        }
+        var replacement = "shelf=" + WebUtility.UrlEncode("list:" + newName);
+        for (; i < parts.Length; i++)
+            if (ShelfValue(parts[i]) == target) parts[i] = replacement;
+        return prefix + string.Join('&', parts);
     }
 
     public record Preference(string Name, string? Query, bool Remove);
