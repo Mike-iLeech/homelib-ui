@@ -144,7 +144,7 @@ onMounted(async () => {
         </LibraryControls>
         <BookCard
             v-if="server && shelf?.card"
-            :key="shelf.card.uid"
+            :key="[shelf.card.uid, shelf.profile?.id, shelf.profile?.index.switching].join(':')"
             :book="shelf.card"
             :catalog="server"
             :shelf="shelf"

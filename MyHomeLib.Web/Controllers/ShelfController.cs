@@ -26,7 +26,7 @@ public partial class ShelfController(ShelfStore store, LibrarySearchService sear
     [HttpGet("profile")]
     public IActionResult Profile()
     {
-        var index = new { store.Catalog, store.Ready, store.Total, store.Checked, store.Skipped };
+        var index = new { store.Catalog, store.Switching, store.Ready, store.Total, store.Checked, store.Skipped };
         if (Owner == null) return Ok(new { index });
         using var db = store.Open();
         using var user = db.Sql("SELECT name FROM users WHERE id=@p0", Owner);

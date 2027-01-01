@@ -32,7 +32,7 @@ type Profile = {
     favoriteAuthors?: string[]
     follows?: string[]
     presets?: { name: string; query: string }[]
-    index: { catalog?: string; ready: boolean; checked: number; total: number; skipped: number }
+    index: { catalog?: string; switching?: boolean; ready: boolean; checked: number; total: number; skipped: number }
 }
 export function useLuckyBook(shelf: Pick<Shelf, "card" | "account" | "showCard">) {
     const term = ref("")

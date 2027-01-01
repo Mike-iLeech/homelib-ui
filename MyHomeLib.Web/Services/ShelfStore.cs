@@ -147,11 +147,11 @@ public sealed class ShelfStore : IDisposable
 
     internal void ActivateMark(SqliteConnection db, SqliteTransaction tx, string owner, Search.BookDocument book)
     {
-        // A download can arrive before ShelfIndex has reconciled this archive.
+        // A restored archive can have a previously parked mark.
         using var restore = db.Sql("""
             UPDATE OR IGNORE marks SET uid=@p1 WHERE owner=@p0 AND uid IN (
                 @p1 || ':' || json_array(@p2,@p3,@p4), @p1 || ':missing-' || @p5)
-            """, owner, book.Uid, Fold(book.Title.Trim()), Fold(book.Authors), book.Lang, _scope);
+            """, owner, book.Uid, Fold(book.Title.Trim()), Fold(book.Authors.Trim()), book.Lang, _scope);
         restore.Transaction = tx;
         restore.ExecuteNonQuery();
     }
@@ -177,8 +177,24 @@ public sealed class ShelfStore : IDisposable
         if (owner == null) return;
         using var db = Open();
         using var tx = db.BeginTransaction();
+        // Until reconciliation, books may still identify the old work at this UID.
+        using var pending = db.Sql("SELECT switching FROM active_catalog WHERE slot=1");
+        pending.Transaction = tx;
+        bool switching = Switching && pending.ExecuteScalar() is 1L;
         foreach (var book in books)
         {
+            if (switching)
+            {
+                using var parked = db.Sql("""
+                    INSERT INTO marks(owner,uid,downloaded)
+                    VALUES(@p0,coalesce((SELECT uid FROM marks WHERE owner=@p0 AND uid=@p1 || ':missing-' || @p2),
+                        @p1 || ':' || json_array(@p3,@p4,@p5)),@p6)
+                    ON CONFLICT(owner,uid) DO UPDATE SET downloaded=excluded.downloaded
+                    """, owner, book.Uid, _scope, Fold(book.Title.Trim()), Fold(book.Authors.Trim()), book.Lang, Now);
+                parked.Transaction = tx;
+                parked.ExecuteNonQuery();
+                continue;
+            }
             ActivateMark(db, tx, owner, book);
             using var cmd = db.Sql("""
                 INSERT INTO marks(owner,uid,downloaded) VALUES(@p0,@p1,@p2)

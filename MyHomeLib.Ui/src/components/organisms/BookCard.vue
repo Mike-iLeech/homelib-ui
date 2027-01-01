@@ -172,8 +172,15 @@ onMounted(async () => {
                     />
                 </div>
             </div>
+            <p
+                v-if="shelf.profile?.id && shelf.profile.index.switching"
+                class="mt-4"
+                role="status"
+            >
+                {{ tr("Восстанавливаем ваши отметки…", "Restoring your bookmarks…") }}
+            </p>
             <form
-                v-if="shelf.profile?.id"
+                v-else-if="shelf.profile?.id"
                 class="border-base-300 mt-5 flex flex-wrap items-center gap-3 border-t pt-4"
                 @submit.prevent="save"
             >

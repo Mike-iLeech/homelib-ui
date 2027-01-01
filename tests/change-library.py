@@ -3,6 +3,7 @@ import http.cookiejar
 import importlib
 import json
 import socket
+import sqlite3
 import sys
 import tempfile
 import threading
@@ -38,7 +39,8 @@ def library(path, title):
     path.mkdir()
     helpers.write_inpx(path / (title + ".inpx"), [title])
     with ZipFile(path / "1.zip", "w") as archive:
-        archive.writestr("1.fb2", title)
+        archive.writestr("1.fb2", f"<FictionBook><description><title-info><annotation>{title}</annotation>"
+                                  "</title-info></description></FictionBook>")
 
 
 def title():
@@ -62,6 +64,14 @@ with tempfile.TemporaryDirectory() as folder:
     manage.save(config, project)
     threading.Thread(target=manage.serve, args=(config,), daemon=True).start()
     try:
+        # Expose only the synthetic shelf so the test can pause reconciliation at an archive boundary.
+        shelf = root / "shelf"
+        shelf.mkdir()
+        install.compose(config, "run", "--rm", "-T", "--no-deps", "-v", str(shelf) + ":/fixture",
+                        "--entrypoint", "cp", "app", "-r", "/data/.", "/fixture/")
+        mounts = project["services"]["app"]["volumes"]
+        mounts[mounts.index("shelf:/data")] = str(shelf) + ":/data"
+        manage.save(config, project)
         install.compose(config, "up", "-d", "meilisearch")
         manage.start(config, "app")
         assert title() == "Original"
@@ -119,18 +129,37 @@ with tempfile.TemporaryDirectory() as folder:
         api("mark", mark, 409)
         api("mark", dict(mark, catalog=api("profile")["index"]["catalog"], status="want", stars=2, shelves=["Other"]), 204)
         with client.open(url + "/download/" + book["uid"]) as response:
-            assert response.read() == b"Replaced"
+            assert b"<annotation>Replaced</annotation>" in response.read()
+        assert api("info/" + uid)["annotation"] == "Replaced"
         (root / "absent.zip").rename(missing)
-        for folder, stars, collection in [(first, 5, "Original"), (first, 5, "Original"), (second, 2, "Other")]:
+        with sqlite3.connect(shelf / "shelf.db") as db:
+            db.execute("CREATE TRIGGER pause BEFORE DELETE ON books BEGIN SELECT RAISE(ABORT,'pause'); END")
+        for i, (folder, stars, collection) in enumerate([(first, 5, "Original"), (first, 5, "Original"), (second, 2, "Other")]):
             request = dict(change, path=str(folder), revision=api("library")["revision"])
             assert api("library", request)["busy"]
             helpers.wait_for(lambda: not api("library")["busy"], attempts=300)
             assert not api("library")["error"]
+            if i == 0:
+                index = api("profile")["index"]
+                assert index["switching"] and api("info/" + uid)["annotation"] == "Original"
+                api("mark", dict(mark, catalog=index["catalog"]), 503)
+                headers = {"X-Shelf": owner, "X-Catalog": index["catalog"]}
+                with client.open(urllib.request.Request(url + "/download/" + uid, headers=headers)) as response:
+                    assert b"<annotation>Original</annotation>" in response.read()
+                assert api("profile")["marks"] == []
+                # Reconnect again before the old books table has been replaced.
+                continue
+            if i == 1:
+                with db:
+                    db.execute("DROP TRIGGER pause")
+                db.close()
             helpers.wait_for(lambda: api("profile")["index"]["ready"])
             marks = {m["uid"]: m for m in api("profile")["marks"]}
             if folder == first:
                 assert marks[offline]["stars"] == 3
             saved = marks[uid]
+            if folder == first:
+                assert saved["downloaded"] > 0 and saved["favorite"]
             assert saved["stars"] == stars and saved["shelves"] == [collection]
         print("PASS independent marks for reused archive entries and same-source reconnect")
         print("PASS admin access, failed probe, source switch, stale form, profile, search and download")

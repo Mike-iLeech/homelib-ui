@@ -69,9 +69,10 @@ public sealed class BookDetails(IOptions<LibraryConfig> options, ShelfStore stor
 
     public async Task<Description> InfoAsync(BookDocument book, CancellationToken ct)
     {
-        using (var db = store.Open())
-        using (var cmd = db.Sql("SELECT annotation,publisher,translator,year,isbn FROM details WHERE uid=@p0 AND failed=0", book.Uid))
+        if (!store.Switching)
         {
+            using var db = store.Open();
+            using var cmd = db.Sql("SELECT annotation,publisher,translator,year,isbn FROM details WHERE uid=@p0 AND failed=0", book.Uid);
             var cached = cmd.Rows(r => new Description(r.GetString(0), r.GetString(1), r.GetString(2),
                 r.GetString(3), r.GetString(4))).FirstOrDefault();
             if (cached != null) return cached;
@@ -82,6 +83,7 @@ public sealed class BookDetails(IOptions<LibraryConfig> options, ShelfStore stor
             var file = $"{book.File}.{book.Ext}";
             using var zip = ZipFile.OpenRead(PathFor(book.Archive, file));
             var info = Header(zip.GetEntry(file) ?? throw new FileNotFoundException());
+            if (store.Switching) return info;
             // Make an opened book searchable even while the initial background pass is running.
             using var db = store.Open();
             using var save = db.Sql("""
