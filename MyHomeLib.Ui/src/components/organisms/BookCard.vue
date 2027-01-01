@@ -18,6 +18,7 @@ const mark = reactive({
     ...shelf.marks.get(book.uid),
     shelves: [...previousShelves],
     previousShelves,
+    catalog: shelf.profile?.index.catalog,
 })
 const list = ref("")
 function addList() {

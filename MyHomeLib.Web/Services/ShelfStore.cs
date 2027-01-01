@@ -16,16 +16,20 @@ public sealed class ShelfStore : IDisposable
     public volatile int Total;
 
     public volatile bool Switching;
-    public ShelfStore(string path, string catalog = "books")
+    public string Catalog { get; }
+    private readonly string _scope;
+    public ShelfStore(string path, string catalog = "books", string? scope = null)
     {
+        Catalog = catalog;
+        _scope = scope ?? catalog;
         _connection = new SqliteConnectionStringBuilder { DataSource = Path.Combine(path, "shelf.db") }.ToString();
         using var db = Open();
         using var create = db.Sql("""
             PRAGMA journal_mode=WAL;
             CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, login TEXT UNIQUE, name TEXT, password TEXT);
             CREATE TABLE IF NOT EXISTS administrator(slot INTEGER PRIMARY KEY CHECK(slot=1), owner TEXT NOT NULL REFERENCES users(id));
-            CREATE TABLE IF NOT EXISTS active_catalog(slot INTEGER PRIMARY KEY, name TEXT, switching INTEGER);
-            INSERT OR IGNORE INTO active_catalog VALUES(1,'books',0);
+            CREATE TABLE IF NOT EXISTS active_catalog(slot INTEGER PRIMARY KEY, name TEXT, switching INTEGER, scope TEXT);
+            INSERT OR IGNORE INTO active_catalog VALUES(1,'books',0,'books');
             CREATE TABLE IF NOT EXISTS marks(owner TEXT, uid TEXT, favorite INTEGER DEFAULT 0,
                 status TEXT DEFAULT '', stars INTEGER DEFAULT 0, shelves TEXT DEFAULT '[]', downloaded INTEGER DEFAULT 0,
                 PRIMARY KEY(owner,uid));
@@ -101,17 +105,12 @@ public sealed class ShelfStore : IDisposable
         Switching = previous.Pending;
         if (previous.Name != catalog)
         {
-            using var park = db.Sql("""
-                UPDATE marks SET uid=uid || ':' || coalesce(
-                    (SELECT json_array(title,authors,lang) FROM books WHERE books.uid=marks.uid),
-                    'unknown-' || @p0)
-                WHERE length(uid)=16;
-                UPDATE active_catalog SET name=@p1,switching=1 WHERE slot=1;
-                """, previous.Name, catalog);
-            park.Transaction = tx;
-            park.ExecuteNonQuery();
+            ParkMarks(db, tx, null);
             Switching = true;
         }
+        using var update = db.Sql("UPDATE active_catalog SET name=@p0,switching=@p1,scope=@p2", catalog, Switching, _scope);
+        update.Transaction = tx;
+        update.ExecuteNonQuery();
         tx.Commit();
     }
 
@@ -129,6 +128,34 @@ public sealed class ShelfStore : IDisposable
         return db;
     }
 
+    internal static void ParkMarks(SqliteConnection db, SqliteTransaction tx, string? archive)
+    {
+        // Preserve the work before dropping an archive. Legacy marks already missing
+        // their metadata can only be recovered under the original source path.
+        using var park = db.Sql("""
+            INSERT INTO marks(owner,uid,favorite,status,stars,shelves,downloaded)
+            SELECT m.owner,m.uid || ':' || CASE WHEN b.uid IS NULL THEN 'missing-' || (SELECT scope FROM active_catalog)
+                ELSE json_array(b.title,b.authors,b.lang) END,m.favorite,m.status,m.stars,m.shelves,m.downloaded
+            FROM marks m LEFT JOIN books b ON b.uid=m.uid
+            WHERE length(m.uid)=16 AND (@p0 IS NULL OR b.archive=@p0)
+            ON CONFLICT(owner,uid) DO UPDATE SET downloaded=max(downloaded,excluded.downloaded);
+            DELETE FROM marks WHERE length(uid)=16 AND (@p0 IS NULL OR uid IN (SELECT uid FROM books WHERE archive=@p0));
+            """, archive);
+        park.Transaction = tx;
+        park.ExecuteNonQuery();
+    }
+
+    internal void ActivateMark(SqliteConnection db, SqliteTransaction tx, string owner, Search.BookDocument book)
+    {
+        // A download can arrive before ShelfIndex has reconciled this archive.
+        using var restore = db.Sql("""
+            UPDATE OR IGNORE marks SET uid=@p1 WHERE owner=@p0 AND uid IN (
+                @p1 || ':' || json_array(@p2,@p3,@p4), @p1 || ':missing-' || @p5)
+            """, owner, book.Uid, Fold(book.Title.Trim()), Fold(book.Authors), book.Lang, _scope);
+        restore.Transaction = tx;
+        restore.ExecuteNonQuery();
+    }
+
     public void RestoreMarks(SqliteConnection db)
     {
         using var tx = db.BeginTransaction();
@@ -136,9 +163,9 @@ public sealed class ShelfStore : IDisposable
             UPDATE OR IGNORE marks SET uid=substr(uid,1,16)
             WHERE length(uid)>16 AND EXISTS (
                 SELECT 1 FROM books b WHERE b.uid=substr(marks.uid,1,16)
-                AND json_array(b.title,b.authors,b.lang)=substr(marks.uid,18));
+                AND substr(marks.uid,18) IN (json_array(b.title,b.authors,b.lang), 'missing-' || @p0));
             UPDATE active_catalog SET switching=0 WHERE slot=1;
-            """);
+            """, _scope);
         restore.Transaction = tx;
         restore.ExecuteNonQuery();
         tx.Commit();
@@ -152,14 +179,7 @@ public sealed class ShelfStore : IDisposable
         using var tx = db.BeginTransaction();
         foreach (var book in books)
         {
-            if (Switching)
-            {
-                using var restore = db.Sql("""
-                    UPDATE marks SET uid=@p1 WHERE owner=@p0 AND uid=@p1 || ':' || json_array(@p2,@p3,@p4)
-                    """, owner, book.Uid, Fold(book.Title.Trim()), Fold(book.Authors), book.Lang);
-                restore.Transaction = tx;
-                restore.ExecuteNonQuery();
-            }
+            ActivateMark(db, tx, owner, book);
             using var cmd = db.Sql("""
                 INSERT INTO marks(owner,uid,downloaded) VALUES(@p0,@p1,@p2)
                 ON CONFLICT(owner,uid) DO UPDATE SET downloaded=excluded.downloaded

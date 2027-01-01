@@ -126,6 +126,7 @@ public sealed class ShelfIndex(ShelfStore store, IndexState state, MeiliClient m
         using var old = db.Sql("SELECT uid,arrived FROM books WHERE archive=@p0", archive);
         old.Transaction = tx;
         var seen = old.Rows(r => (r.GetString(0), r.GetInt64(1))).ToDictionary();
+        if (stamp == null) ShelfStore.ParkMarks(db, tx, archive);
         using var clear = db.Sql("""
             DELETE FROM details WHERE uid IN (SELECT uid FROM books WHERE archive=@p0);
             DELETE FROM books WHERE archive=@p0;

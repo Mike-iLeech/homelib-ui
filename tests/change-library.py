@@ -77,6 +77,16 @@ with tempfile.TemporaryDirectory() as folder:
         uid = api("search?order=title")["books"][0]["uid"]
         mark = dict(uid=uid, status="read", favorite=True, stars=5, shelves=["Original"])
         api("mark", mark, 204)
+        # Remember a mark even if its archive is offline when the library is changed.
+        helpers.write_inpx(first / "Original.inpx", ["Original", "Withdrawn"])
+        missing = first / "2.zip"
+        with ZipFile(missing, "w") as archive:
+            archive.writestr("2.fb2", "Withdrawn")
+        helpers.wait_for(lambda: api("search?order=title")["total"] == 2, attempts=180)
+        offline = api("search?order=title")["books"][1]["uid"]
+        api("mark", dict(mark, uid=offline, stars=3), 204)
+        missing.rename(root / "absent.zip")
+        helpers.wait_for(lambda: api("search?order=title")["total"] == 1, attempts=180)
         original = api("library")
         assert original["path"] == str(first)
         change = dict(path=str(second), login="", secret="", password=password, revision=original["revision"])
@@ -96,16 +106,22 @@ with tempfile.TemporaryDirectory() as folder:
         book = api("search?order=title")["books"][0]
         assert book["title"] == "Replaced" and book["uid"] == uid
         assert api("profile")["marks"] == []
-        api("mark", dict(mark, status="want", stars=2, shelves=["Other"]), 204)
+        api("mark", dict(mark, catalog="books"), 409)
+        api("mark", mark, 409)
+        api("mark", dict(mark, catalog=api("profile")["index"]["catalog"], status="want", stars=2, shelves=["Other"]), 204)
         with client.open(url + "/download/" + book["uid"]) as response:
             assert response.read() == b"Replaced"
+        (root / "absent.zip").rename(missing)
         for folder, stars, collection in [(first, 5, "Original"), (first, 5, "Original"), (second, 2, "Other")]:
             request = dict(change, path=str(folder), revision=api("library")["revision"])
             assert api("library", request)["busy"]
             helpers.wait_for(lambda: not api("library")["busy"], attempts=300)
             assert not api("library")["error"]
             helpers.wait_for(lambda: api("profile")["index"]["ready"])
-            [saved] = api("profile")["marks"]
+            marks = {m["uid"]: m for m in api("profile")["marks"]}
+            if folder == first:
+                assert marks[offline]["stars"] == 3
+            saved = marks[uid]
             assert saved["stars"] == stars and saved["shelves"] == [collection]
         print("PASS independent marks for reused archive entries and same-source reconnect")
         print("PASS admin access, failed probe, source switch, stale form, profile, search and download")

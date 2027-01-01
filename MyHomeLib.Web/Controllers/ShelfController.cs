@@ -26,7 +26,7 @@ public partial class ShelfController(ShelfStore store, LibrarySearchService sear
     [HttpGet("profile")]
     public IActionResult Profile()
     {
-        var index = new { store.Ready, store.Total, store.Checked, store.Skipped };
+        var index = new { store.Catalog, store.Ready, store.Total, store.Checked, store.Skipped };
         if (Owner == null) return Ok(new { index });
         using var db = store.Open();
         using var user = db.Sql("SELECT name FROM users WHERE id=@p0", Owner);
@@ -115,19 +115,21 @@ public partial class ShelfController(ShelfStore store, LibrarySearchService sear
     }
 
     public record Mark(string Uid, bool Favorite, string Status, int Stars, string[] Shelves,
-        string[]? PreviousShelves = null);
+        string[]? PreviousShelves = null, string? Catalog = null);
 
     [HttpPost("mark"), Authorize, RequestSizeLimit(65536)]
     public async Task<IActionResult> SaveMark(Mark mark, CancellationToken ct)
     {
         if (!Current) return Conflict();
+        if ((mark.Catalog ?? "books") != store.Catalog) return Conflict();
         if (store.Switching) return StatusCode(503);
         if (!Regex.IsMatch(mark.Uid, "^[a-f0-9]{16}$") || mark.Stars is < 0 or > 5
             || mark.Status is not ("" or "want" or "reading" or "read" or "dropped")
             || mark.Shelves.Length > 30 || mark.Shelves.Any(s => !ValidName(s))) return BadRequest();
-        if (await search.GetBookAsync(mark.Uid, ct) == null) return NotFound();
+        if (await search.GetBookAsync(mark.Uid, ct) is not { } book) return NotFound();
         using var db = store.Open();
         using var tx = db.BeginTransaction();
+        store.ActivateMark(db, tx, Owner!, book);
         // An open book card must not restore a collection renamed or deleted in another tab.
         if (mark.PreviousShelves is { } previous)
         {

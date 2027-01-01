@@ -32,7 +32,7 @@ type Profile = {
     favoriteAuthors?: string[]
     follows?: string[]
     presets?: { name: string; query: string }[]
-    index: { ready: boolean; checked: number; total: number; skipped: number }
+    index: { catalog?: string; ready: boolean; checked: number; total: number; skipped: number }
 }
 export function useLuckyBook(shelf: Pick<Shelf, "card" | "account" | "showCard">) {
     const term = ref("")
@@ -103,6 +103,10 @@ export function useShelf(catalog: Catalog) {
             if (!response.ok) return
             const next: Profile = await response.json()
             if (disposed || request !== seq) return
+            if (profile.value?.index.catalog && profile.value.index.catalog !== next.index.catalog) {
+                window.location.reload()
+                return
+            }
             if (profile.value && catalog.owner.value !== (next.id ?? "")) {
                 selected.value = []
                 card.value = undefined
@@ -131,6 +135,14 @@ export function useShelf(catalog: Catalog) {
                 },
                 body: JSON.stringify(body),
             })
+            if (action === "mark" && response.status === 409) {
+                await refresh()
+                error.value = tr(
+                    "Библиотека или пользователь изменились. Обновите страницу.",
+                    "Library or account changed. Reload the page.",
+                )
+                return false
+            }
             if (action === "mark" && response.status === 412) {
                 await refresh()
                 error.value = tr(

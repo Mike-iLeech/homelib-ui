@@ -1,5 +1,6 @@
 """Host-side library switcher for installations created by install.py."""
 from contextlib import contextmanager
+import hashlib
 import json
 import os
 import re
@@ -62,6 +63,11 @@ def current(project):
     return dict(path=path, login=login, revision="initial")
 
 
+def scope(path):
+    normalized = path.replace("\\", "/").rstrip("/") if is_share(path) else str(Path(path).resolve())
+    return hashlib.sha256(normalized.encode()).hexdigest()
+
+
 def attach(config):
     project = load(config)
     control = config.parent / "control"
@@ -70,6 +76,7 @@ def attach(config):
     if not any(isinstance(v, dict) and v.get("target") == "/control" for v in mounts):
         mounts.append(dict(type="bind", source=str(control), target="/control", read_only=True))
         project["x-library"] = current(project)
+        project["services"][app_name(project)]["environment"]["Library__MarkScope"] = scope(project["x-library"]["path"])
         save(config, project)
     return project
 
@@ -180,7 +187,7 @@ def switch(config, path, login, secret):
             new["volumes"].pop(previous["source"])
         if mount["type"] == "volume":
             new["volumes"]["books"] = dict(external=True, name=setup + "_books")
-        target["environment"].update(Library__InpxPath=index, Meili__IndexUid=uid)
+        target["environment"].update(Library__InpxPath=index, Meili__IndexUid=uid, Library__MarkScope=scope(path))
         new["x-library"] = dict(path=path, login=login, revision=revision)
         save(config, new)
         published = True
