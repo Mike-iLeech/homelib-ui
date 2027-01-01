@@ -173,6 +173,7 @@ public partial class LibraryIndexerService(
         // partial download. Parsing is the only honest proof the bytes are intact, and it
         // has to happen anyway to fingerprint the collection, so it costs nothing extra.
         byte[] inpx;
+        var initialFiles = monitor ? LocalFiles() : null;
         InpxLibrary metadata;
         InpxSignatureResult fingerprint;
 
@@ -191,7 +192,9 @@ public partial class LibraryIndexerService(
                 using var signatureStream = new MemoryStream(inpx, writable: false);
                 // Fingerprint the same set that will be indexed, or the counts disagree.
                 fingerprint = InpxSignature.Compute(signatureStream, _config.IncludeDeleted);
-                if (monitor && fingerprint.BookCount == 0) throw new InvalidDataException("Empty local INPX.");
+                if (monitor && fingerprint.BookCount == 0 && (_config.IncludeDeleted ||
+                    InpxSignature.Compute(new MemoryStream(inpx), includeDeleted: true).BookCount == 0))
+                    throw new InvalidDataException("Empty local INPX.");
                 break;
             }
             catch (Exception ex) when ((ex is InvalidDataException || IsTransient(ex)) && !ct.IsCancellationRequested)
@@ -241,6 +244,20 @@ public partial class LibraryIndexerService(
         await meili.EnsureIndexAsync(meili.IndexUid, "uid", ct);
         await meili.ApplySettingsAsync(meili.IndexUid, BookIndexSettings, ct);
 
+        if (initialFiles != null)
+        {
+            // Use the same ZIP validation and FB2 discovery on a cold start as on subsequent scans.
+            await Task.Delay(TimeSpan.FromSeconds(_config.LocalScanSeconds), ct);
+            var stable = StableFiles(initialFiles, LocalFiles());
+            if (!stable.Remove("")) throw new IOException("INPX changed during initial import.");
+            state.Set(IndexPhase.Indexing, "Indexing local archives");
+            await meili.DeleteAllDocumentsAsync(meili.IndexUid, ct);
+            using var stream = new MemoryStream(inpx, writable: false);
+            await ApplyInpxAsync(new IndexStateDocument { SchemaVersion = DocumentSchemaVersion },
+                stable, stream, fingerprint, ct);
+            return IndexOutcome.Rebuilt;
+        }
+
         if (!_config.ForceReindex
             && stored?.Signature == signature
             && recordLooksTrustworthy)
@@ -273,20 +290,6 @@ public partial class LibraryIndexerService(
             .Select(a => a.Key)
             .ToHashSet();
 
-        // A first INPX can announce ZIPs before they arrive on the share.
-        var indexedArchives = fingerprint.Archives.ToDictionary();
-        if (monitor && isFirstBuild)
-        {
-            var present = new DirectoryInfo(_config.ArchiveDirectory!).EnumerateFiles()
-                .Where(f => !f.Attributes.HasFlag(FileAttributes.ReparsePoint)).Select(f => f.Name).ToHashSet();
-            foreach (var missing in fingerprint.Archives.Keys.Where(name => !present.Contains(name)))
-            {
-                indexedArchives.Remove(missing);
-                changed.Remove(missing);
-                signature = "pending";
-            }
-        }
-
         var removed = storedArchives.Keys
             .Where(name => !fingerprint.Archives.ContainsKey(name))
             .ToList();
@@ -317,7 +320,7 @@ public partial class LibraryIndexerService(
             }
         }
 
-        var indexed = await IndexBooksAsync(inpx, changed, indexEverything: isFirstBuild && !monitor, ct);
+        var indexed = await IndexBooksAsync(inpx, changed, indexEverything: isFirstBuild, ct);
 
         // Documents are upserted by uid, so the collection total is whatever the engine now
         // holds rather than what this run happened to push.
@@ -333,7 +336,7 @@ public partial class LibraryIndexerService(
             CollectionVersion = metadata.Version,
             IndexedAt = indexedAt.ToString("O"),
             SchemaVersion = DocumentSchemaVersion,
-            Archives = indexedArchives,
+            Archives = fingerprint.Archives.ToDictionary(a => a.Key, a => a.Value),
         }, ct);
 
         logger.LogInformation("[Index] done — {Pushed:N0} pushed, {Total:N0} in the collection", indexed, total);

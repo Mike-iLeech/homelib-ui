@@ -151,6 +151,7 @@ if __name__ == "__main__":
         root = Path(folder)
         root.chmod(0o755)
         write_inpx(root / "library.inpx", ["Original", "Announced"])
+        (root / "2.zip").write_bytes(b"partial on first start")
         with ZipFile(root / "1.zip", "w") as z:
             z.writestr("1.fb2", "fixture")
         url = "http://" + docker("port", engine, "8080/tcp")

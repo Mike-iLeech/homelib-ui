@@ -8,6 +8,21 @@ public partial class LibraryIndexerService
     private static string Stamp(FileInfo file) => $"zip:{file.Length}:{file.LastWriteTimeUtc.Ticks}";
     private readonly Dictionary<string, string?> _waitingForZip = [];
 
+    private Dictionary<string, string> LocalFiles()
+    {
+        var files = new DirectoryInfo(_config.ArchiveDirectory!).EnumerateFiles()
+            .Where(f => f.Extension.Equals(".zip", StringComparison.OrdinalIgnoreCase)
+                && f.Name.IndexOfAny(['\\', ':']) < 0 && !f.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            .ToDictionary(f => f.Name, Stamp);
+        var inpx = new FileInfo(_config.InpxPath!);
+        if (inpx.Exists) files[""] = Stamp(inpx);
+        return files;
+    }
+
+    private static Dictionary<string, string> StableFiles(Dictionary<string, string> previous,
+        Dictionary<string, string> files) =>
+        files.Where(p => previous.GetValueOrDefault(p.Key) == p.Value).ToDictionary();
+
     // SMB change notifications can be missed. Require two identical observations before reading.
     private async Task MonitorLocalAsync(CancellationToken ct)
     {
@@ -19,14 +34,8 @@ public partial class LibraryIndexerService
         {
             try
             {
-                var files = new DirectoryInfo(_config.ArchiveDirectory!).EnumerateFiles()
-                    .Where(f => f.Extension.Equals(".zip", StringComparison.OrdinalIgnoreCase)
-                        && f.Name.IndexOfAny(['\\', ':']) < 0 && !f.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                    .ToDictionary(f => f.Name, Stamp);
-                var inpx = new FileInfo(_config.InpxPath!);
-                if (inpx.Exists) files[""] = Stamp(inpx);
-                var stable = files.Where(p => previous.GetValueOrDefault(p.Key) == p.Value)
-                    .ToDictionary();
+                var files = LocalFiles();
+                var stable = StableFiles(previous, files);
                 previous = files;
                 if (stable.Count > 0) appliedInpx = await ScanStableAsync(stable, appliedInpx, ct);
             }
@@ -51,7 +60,11 @@ public partial class LibraryIndexerService
         {
             try
             {
-                await RefreshInpxAsync(stored, stable, stamp, ct);
+                var bytes = await File.ReadAllBytesAsync(_config.InpxPath!, ct);
+                if (Stamp(new FileInfo(_config.InpxPath!)) != stamp) throw new IOException("INPX changed during read.");
+                using var stream = new MemoryStream(bytes, writable: false);
+                var signature = InpxSignature.Compute(stream, _config.IncludeDeleted);
+                await ApplyInpxAsync(stored, stable, stream, signature, ct);
                 appliedInpx = stamp;
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
@@ -83,13 +96,9 @@ public partial class LibraryIndexerService
         return appliedInpx;
     }
 
-    private async Task RefreshInpxAsync(IndexStateDocument stored, Dictionary<string, string> stable,
-        string stamp, CancellationToken ct)
+    private async Task ApplyInpxAsync(IndexStateDocument stored, Dictionary<string, string> stable,
+        MemoryStream stream, InpxSignatureResult signature, CancellationToken ct)
     {
-        var bytes = await File.ReadAllBytesAsync(_config.InpxPath!, ct);
-        if (Stamp(new FileInfo(_config.InpxPath!)) != stamp) throw new IOException("INPX changed during read.");
-        using var stream = new MemoryStream(bytes, writable: false);
-        var signature = InpxSignature.Compute(stream, _config.IncludeDeleted);
         if (_config.IncludeDeleted && signature.BookCount == 0) throw new InvalidDataException("Empty local INPX.");
         _waitingForZip.Clear();
         if (_config.IncludeDeleted && signature.Value == stored.Signature) return;
