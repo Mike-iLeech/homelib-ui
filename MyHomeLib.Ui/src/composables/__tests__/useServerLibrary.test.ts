@@ -12,7 +12,7 @@ const page = {
     books: [{ uid: "first", archive: "books.zip", added: "2025-01-01", genres: ["sf"] }],
     genreCounts: { sf: 2 },
     yearCounts: { 2008: 1, 2025: 1 },
-    langCounts: { ru: 1 },
+    langCounts: { ru: 1, it: 1 },
 }
 
 const request = vi.fn()
@@ -93,7 +93,7 @@ it("keeps the form usable after a failed query and sends the language separately
     expect(state.isReady.value).toBe(true)
     expect(state.error.value).toBeTruthy()
     expect(state.filteredBooks.value).toEqual([])
-    state.searchTerm.value = "Толстой ru"
+    state.searchTerm.value = "Толстой lang:ru"
     await nextTick()
     await vi.advanceTimersByTimeAsync(220)
     const params = new URL(request.mock.calls[3][0], "http://localhost").searchParams
@@ -101,4 +101,22 @@ it("keeps the form usable after a failed query and sends the language separately
     expect(params.get("lang")).toBe("ru")
     expect(state.error.value).toBe("")
     expect(state.filteredBooks.value).toHaveLength(1)
+})
+
+it.each([
+    ["King It", "King It", null],
+    ["It", "It", null],
+    ["lang:RU Толстой", "Толстой", "ru"],
+    ["lang:it", null, "it"],
+])("only treats explicit language filters as filters in %s", async (term, q, lang) => {
+    request
+        .mockResolvedValueOnce(Response.json({ ready: true }))
+        .mockImplementation(() => Promise.resolve(Response.json(page)))
+    await state.bootstrap()
+    state.searchTerm.value = term!
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(220)
+    const params = new URL(request.mock.calls[2][0], "http://localhost").searchParams
+    expect(params.get("q")).toBe(q)
+    expect(params.get("lang")).toBe(lang)
 })

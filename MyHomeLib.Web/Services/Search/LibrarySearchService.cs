@@ -130,6 +130,9 @@ public class LibrarySearchService(MeiliClient meili, IndexState state)
     public async Task<BookSearchResult> SearchCatalogAsync(BookQuery query, CancellationToken ct)
     {
         var page = await SearchAsync(query, ct);
+        // The UI keeps the first page's genre counts while paging.
+        if (page.Page > 1) return page;
+
         var scope = query with { Page = 1, PageSize = 1 };
         var facets = query.Genres is { Count: > 0 }
             ? await SearchAsync(scope with { Genres = null }, ct)

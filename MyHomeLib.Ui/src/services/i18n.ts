@@ -39,6 +39,7 @@ const messages = {
         },
         search: {
             placeholder: "Поиск по названию, автору, серии, языку...",
+            serverPlaceholder: "Название, автор, серия или язык (например, Толстой lang:ru)",
             showingOf: "Показано {filtered} из {total} книг",
         },
         genres: {
@@ -164,6 +165,7 @@ const messages = {
         },
         search: {
             placeholder: "Search title, author, series, language...",
+            serverPlaceholder: "Title, author, series or language (e.g. King lang:en)",
             showingOf: "Showing {filtered} of {total} books",
         },
         genres: {

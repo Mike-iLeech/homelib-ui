@@ -21,7 +21,6 @@ type Page = {
     totalPages: number
     genreCounts: Record<string, number>
     yearCounts: Record<string, number>
-    langCounts: Record<string, number>
 }
 
 export function useServerLibrary() {
@@ -34,7 +33,6 @@ export function useServerLibrary() {
     const availableYearRange = ref<{ min: number; max: number } | null>(null)
     const genreCounts = ref<Record<string, number>>({})
     const labels = ref(new Map<string, string>())
-    const languages = new Map<string, string>()
     const downloadingById = reactive<Record<string, boolean>>({})
     const error = ref("")
     const isLoading = ref(false)
@@ -103,17 +101,14 @@ export function useServerLibrary() {
             }
 
             const params = new URLSearchParams({ catalog: "true", page: String(number) })
-            const term = searchTerm.value.trim()
-            if (term) {
-                // A trailing language code (e.g. "Толстой ru") is a filter, not a title word.
-                const words = term.split(/\s+/)
-                const language = languages.get(words.at(-1)!.toLowerCase())
-                if (language) {
-                    params.set("lang", language)
-                    words.pop()
-                }
-                if (words.length) params.set("q", words.join(" "))
-            }
+            // Bare language codes can be title words, e.g. "It".
+            const term = searchTerm.value
+                .replace(/(?:^|\s)lang:([\w-]+)(?=\s|$)/i, (_, code: string) => {
+                    params.set("lang", code.toLowerCase())
+                    return ""
+                })
+                .trim()
+            if (term) params.set("q", term)
             for (const code of selectedGenres.value) params.append("genre", code)
             if (selectedYearFrom.value) params.set("yearFrom", String(selectedYearFrom.value))
             if (selectedYearTo.value) params.set("yearTo", String(selectedYearTo.value))
@@ -128,9 +123,6 @@ export function useServerLibrary() {
                         .map(Number)
                         .filter((y) => y > 1000)
                     if (years.length) availableYearRange.value = { min: Math.min(...years), max: Math.max(...years) }
-                }
-                if (!term && !selectedGenres.value.length) {
-                    for (const code of Object.keys(result.langCounts)) languages.set(code.toLowerCase(), code)
                 }
             }
         } catch {
