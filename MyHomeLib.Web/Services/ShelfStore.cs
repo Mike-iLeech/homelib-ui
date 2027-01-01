@@ -22,6 +22,7 @@ public sealed class ShelfStore : IDisposable
         using var create = db.Sql("""
             PRAGMA journal_mode=WAL;
             CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, login TEXT UNIQUE, name TEXT, password TEXT);
+            CREATE TABLE IF NOT EXISTS administrator(slot INTEGER PRIMARY KEY CHECK(slot=1), owner TEXT NOT NULL REFERENCES users(id));
             CREATE TABLE IF NOT EXISTS marks(owner TEXT, uid TEXT, favorite INTEGER DEFAULT 0,
                 status TEXT DEFAULT '', stars INTEGER DEFAULT 0, shelves TEXT DEFAULT '[]', downloaded INTEGER DEFAULT 0,
                 PRIMARY KEY(owner,uid));
@@ -90,6 +91,10 @@ public sealed class ShelfStore : IDisposable
         authors.ExecuteNonQuery();
         tx.Commit();
     }
+
+    public static bool ValidCredentials(string name, string password) =>
+        System.Text.RegularExpressions.Regex.IsMatch(name, @"\A[\p{L}\p{Nd}_.-]{3,32}\z")
+        && password.Length is >= 10 and <= 128;
 
     public SqliteConnection Open()
     {

@@ -2,13 +2,39 @@
 
 ![MyHomeLib UI Preview](./docs/preview.png)
 
-Самохостируемое веб-приложение для поиска и скачивания книг с библиотеки [Флибуста](https://flibusta.is/), распространяемой через BitTorrent.
+Этот форк ищет и скачивает книги прямо из локальной или сетевой библиотеки. Вариант с BitTorrent описан ниже отдельно.
 
 > **English version** — [see below](#myhomelib-ui--english)
 
 ---
 
-## Как это работает
+## Установка форка со своей библиотекой
+
+Нужны Linux с локальным Docker Engine, Docker Compose v2 или новее, Git, Python 3.10+ и доступ к Docker. В одной папке должны лежать **один файл INPX и ZIP-архивы с FB2**. Установщик собирает текущую копию форка, создаёт ключ поиска и запускает MyHomeLib и Meilisearch. TorrServe и magnet-ссылка не нужны.
+
+```bash
+git clone --branch feature/hp-library https://github.com/Mike-iLeech/homelib-ui.git
+cd homelib-ui
+python3 install.py
+```
+
+Откройте одноразовую ссылку из терминала на этом компьютере в течение 15 минут. Укажите папку и создайте администратора. Если путь уже известен, передайте его в команде установки. Тогда мастер попросит только имя и пароль администратора.
+
+```bash
+# Пример для локальной папки
+python3 install.py --library /srv/books
+
+# Пример для сетевой папки и настройки целиком в терминале
+python3 install.py --terminal --library '//NAS/Books/Flibusta'
+```
+
+- По SSH удобнее запустить `python3 install.py --terminal`. Без параметра `--library` установщик спросит путь. Для браузерного мастера подключитесь командой `ssh -L 5081:127.0.0.1:5081 user@server` и откройте ссылку на своём компьютере. Мастер слушает только адрес 127.0.0.1 и закрывается после настройки.
+- Путь относится к серверу Docker. Поддерживаются пути вида `\\NAS\Books` и `//NAS/Books` с гостевым доступом SMB 3.1.1. Для SMB с паролем, NFS или другой версии SMB сначала смонтируйте ресурс на сервере и укажите точку монтирования. Приложение получает библиотеку только для чтения.
+- После запуска зайдите на `http://адрес-сервера:5080/`. Первая проверка стабильности архивов занимает минуту, затем начинается индексация. Изменения отслеживаются автоматически. Администратор видит в профиле число учётных записей. Самостоятельная регистрация читателей остаётся открытой. Каталог и скачивание доступны без входа. Используйте доверенную сеть или настройте защищённый доступ через HTTPS.
+- Для обновления этой установки обновите исходники и снова выполните `python3 install.py`. Папка `.homelib` содержит конфигурацию и ключ поиска. Сохраняйте её и тома Docker `shelf` (учётные записи и полки) и `search` (индекс). Не публикуйте конфигурацию. Команда `docker compose -f .homelib/compose.json ps` покажет состояние сервисов.
+- Это отдельная установка на свободном порту 5080. Она не переносит существующие данные из вручную настроенного Compose и не назначает администратором первого зарегистрировавшегося пользователя.
+
+## Как работает вариант с BitTorrent
 
 Библиотека Флибусты — один большой торрент (~500 ГБ), содержащий тысячи ZIP-архивов с книгами в формате FB2, а также INPX-файл с метаданными всех книг.
 
@@ -425,7 +451,13 @@ MyHomeLibServer.slnx
 
 A self-hosted web application for searching and downloading books from the [Flibusta](https://flibusta.is/) e-book library distributed as a BitTorrent.
 
-## How it works
+## Installing this fork with a local library
+
+On a Linux host with local Docker Engine, Compose v2+, Git and Python 3.10+, clone the `feature/hp-library` branch of `Mike-iLeech/homelib-ui`. Run `python3 install.py` and open the one-time loopback link, or use `python3 install.py --terminal` over SSH. Optionally add `--library /srv/books` or `--library '//NAS/Books'` to skip the path prompt. Create the administrator before opening the site on port 5080.
+
+The read-only folder needs one INPX and FB2 ZIPs. Direct SMB 3.1.1 access uses guest permissions. Mount authenticated shares on the host first. Use a trusted network, as the catalog and downloads are public. Keep `.homelib` and the Docker volumes. Rerun the same installer without arguments after updating the sources. The torrent configuration below is separate.
+
+## How the BitTorrent version works
 
 The Flibusta library is a single large torrent (~500 GB) containing thousands of ZIP archives with FB2 books and an INPX index file with metadata for all books.
 

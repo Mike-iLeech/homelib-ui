@@ -25,6 +25,7 @@ export type Mark = {
 type Profile = {
     id?: string
     name?: string
+    registeredUsers?: number | null
     marks?: Mark[]
     counts?: Record<keyof ReturnType<typeof statuses> | "favorites", number> | null
     collectionCounts?: Record<string, number> | null

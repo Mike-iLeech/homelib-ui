@@ -14,6 +14,8 @@ using MyHomeLib.Web.Services;
 using MyHomeLib.Web.Services.Search;
 using MyHomeLib.Web.Services.TorrServe;
 
+if (args is ["setup"]) return FirstRun.Configure();
+
 // The index command runs without a web host: it builds the search index and exits, so
 // index population can be scripted instead of being a side effect of starting the server.
 var indexOnly = LibraryCli.IsIndexCommand(args);

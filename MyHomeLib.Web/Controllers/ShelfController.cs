@@ -31,6 +31,7 @@ public partial class ShelfController(ShelfStore store, LibrarySearchService sear
         using var db = store.Open();
         using var user = db.Sql("SELECT name FROM users WHERE id=@p0", Owner);
         if (user.ExecuteScalar() is not string name) return Ok(new { index });
+        using var admin = db.Sql("SELECT (SELECT count(*) FROM users) FROM administrator WHERE owner=@p0", Owner);
         using var marks = db.Sql("""
             SELECT uid,favorite,status,stars,shelves,downloaded FROM marks WHERE owner=@p0 ORDER BY downloaded DESC
             """, Owner);
@@ -51,7 +52,7 @@ public partial class ShelfController(ShelfStore store, LibrarySearchService sear
         using var presets = db.Sql("SELECT name,query FROM presets WHERE owner=@p0 ORDER BY name", Owner);
         return Ok(new
         {
-            index, name, id = Owner,
+            index, name, id = Owner, registeredUsers = admin.ExecuteScalar(),
             favoriteAuthors,
             favoriteAuthor = favoriteAuthors.FirstOrDefault(), // Older tabs display the most recent choice.
             counts = store.Ready ? counts.Rows(r => new
@@ -78,7 +79,7 @@ public partial class ShelfController(ShelfStore store, LibrarySearchService sear
     {
         if (Request.Headers["X-Shelf"] != "login") return BadRequest();
         var name = body.Name.Trim();
-        if (!Regex.IsMatch(name, @"\A[\p{L}\p{Nd}_.-]{3,32}\z") || body.Password.Length is < 10 or > 128)
+        if (!ShelfStore.ValidCredentials(name, body.Password))
             return BadRequest();
         var login = name.ToUpperInvariant();
         using var db = store.Open();

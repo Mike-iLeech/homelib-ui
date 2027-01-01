@@ -393,3 +393,5 @@ docker-compose.prod.yml
 MyHomeLib.Web/wwwroot/
 MyHomeLib.Web/shelf/
 /shelf/
+/.homelib/
+/.homelib-*/

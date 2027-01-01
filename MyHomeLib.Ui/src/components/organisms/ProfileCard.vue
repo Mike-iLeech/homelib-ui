@@ -107,7 +107,12 @@ watch(query, (value, _, onCleanup) => {
                 >{{ profile.name?.[0]?.toUpperCase() }}</span
             >
             <div class="min-w-0">
-                <p class="text-base-content/65 text-sm">{{ tr("Профиль читателя", "Reader profile") }}</p>
+                <p class="text-base-content/65 text-sm">
+                    <template v-if="profile.registeredUsers != null">
+                        {{ tr("Администратор · Читателей", "Administrator · Readers") }} {{ profile.registeredUsers }}
+                    </template>
+                    <template v-else>{{ tr("Профиль читателя", "Reader profile") }}</template>
+                </p>
                 <h2 class="text-xl font-bold wrap-anywhere">{{ profile.name }}</h2>
             </div>
         </header>
