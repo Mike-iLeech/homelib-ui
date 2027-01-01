@@ -67,14 +67,16 @@ public partial class ShelfController
         }
         string Genre(string code) => code == "__no_genre__" ? "b.genres='[]'" :
             $"EXISTS (SELECT 1 FROM json_each(b.genres) WHERE value={Bind(code)} COLLATE facet)";
-        foreach (var field in new[] { "author", "series", "lang", "notAuthor", "notSeries", "notLang", "notGenre" })
+        var series = Read("series");
+        var excludedSeries = p["notSeries"].OfType<string>().ToArray();
+        if (excludedSeries.Length > 0) filters.Add("b.uid NOT IN (SELECT uid FROM temp.excludedSeries)");
+        foreach (var field in new[] { "author", "lang", "notAuthor", "notLang", "notGenre" })
         {
             foreach (var value in p[field].OfType<string>())
             {
                 var condition = field switch
                 {
                     "author" or "notAuthor" => $"EXISTS (SELECT 1 FROM json_each(b.people) WHERE value={Bind(value)} COLLATE facet)",
-                    "series" or "notSeries" => "b.series=" + Bind(ShelfStore.Fold(value)),
                     "notGenre" => Genre(value),
                     _ => "b.lang=" + Bind(value) + " COLLATE facet"
                 };
@@ -107,11 +109,13 @@ public partial class ShelfController
                 return value;
             }, isDeterministic: true);
             // Keep the same typo-tolerant AND search and ranking as the main catalog.
-            var unfiltered = filters.Count == 0 && joins.Length == 0 && Read("q") == "";
+            if (excludedSeries.Length > 0)
+                await CollectHits(engine, db, "", excludedSeries, true, ct);
+            var unfiltered = filters.Count == 0 && joins.Length == 0 && Read("q") == "" && series == "";
             var source = " FROM books b";
-            if (Read("q") != "")
+            if (Read("q") != "" || series != "")
             {
-                await CollectHits(engine, db, Read("q"), ct);
+                await CollectHits(engine, db, Read("q"), series.Length == 0 ? [] : [series], false, ct);
                 source = " FROM temp.hits hits CROSS JOIN books b ON hits.uid=b.uid";
             }
             source += joins + " WHERE ";
@@ -154,7 +158,7 @@ public partial class ShelfController
                 + $" ORDER BY {order},b.rowid LIMIT {size} OFFSET {(page-1)*size}";
             using var select = db.Sql(sql, values.ToArray());
             ids = select.Rows(r => r.GetString(0));
-            using var cleanup = db.Sql("DROP TABLE IF EXISTS temp.matched; DROP TABLE IF EXISTS temp.hits");
+            using var cleanup = db.Sql("DROP TABLE IF EXISTS temp.matched; DROP TABLE IF EXISTS temp.hits; DROP TABLE IF EXISTS temp.excludedSeries");
             cleanup.ExecuteNonQuery();
         }
         finally { Queries.Release(); }
@@ -164,12 +168,19 @@ public partial class ShelfController
         return Ok(new { books, total, page, pageSize = size, totalPages = (total + size - 1) / size, genreCounts = genres });
     }
 
-    private static async Task CollectHits(MeiliClient engine, SqliteConnection db, string term, CancellationToken ct)
+    private static async Task CollectHits(MeiliClient engine, SqliteConnection db, string term,
+        string[] series, bool exclude, CancellationToken ct)
     {
-        using var create = db.Sql("DROP TABLE IF EXISTS temp.hits; CREATE TEMP TABLE hits(uid TEXT PRIMARY KEY)");
+        var table = exclude ? "excludedSeries" : "hits";
+        using var create = db.Sql($"DROP TABLE IF EXISTS temp.{table}; CREATE TEMP TABLE {table}(uid TEXT PRIMARY KEY)");
         create.ExecuteNonQuery();
-        var query = new MeiliSearchRequest { Q = RussianText.Fold(term), AttributesToRetrieve = ["uid"], HitsPerPage = 10000 };
-        using var insert = db.Sql("INSERT OR IGNORE INTO temp.hits VALUES(@p0)", "");
+        var query = new MeiliSearchRequest
+        {
+            Q = RussianText.Fold(term), AttributesToRetrieve = ["uid"], HitsPerPage = 10000,
+            Filter = series.Length == 0 ? null : ["(" + string.Join(" OR ",
+                series.Select(s => "series = " + LibrarySearchService.Quote(s))) + ")"]
+        };
+        using var insert = db.Sql($"INSERT OR IGNORE INTO temp.{table} VALUES(@p0)", "");
         while (true)
         {
             var result = await engine.SearchAsync(engine.IndexUid, query, ct);

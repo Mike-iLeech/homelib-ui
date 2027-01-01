@@ -310,5 +310,5 @@ public class LibrarySearchService(MeiliClient meili, IndexState state)
     }
 
     /// <summary>Meilisearch filter literals are single-quoted; embedded quotes are escaped.</summary>
-    private static string Quote(string value) => $"'{value.Replace("'", "\\'")}'";
+    internal static string Quote(string value) => $"'{value.Replace("'", "\\'")}'";
 }

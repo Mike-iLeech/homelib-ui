@@ -74,7 +74,7 @@ export function useShelf(catalog: Catalog) {
                 selected.value = []
                 card.value = undefined
                 more.value = undefined
-                if (catalog.extra.value.shelf) catalog.resetAll()
+                if (catalog.owner.value && catalog.extra.value.shelf) catalog.resetAll()
             }
             profile.value = next
             catalog.owner.value = next.id ?? ""

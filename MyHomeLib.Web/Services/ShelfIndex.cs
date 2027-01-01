@@ -40,7 +40,7 @@ public sealed class ShelfIndex(ShelfStore store, IndexState state, MeiliClient m
         }
     }
 
-    private async Task<bool> Sync(CancellationToken ct)
+    private async Task<bool> Sync(CancellationToken ct, bool reconcile = false)
     {
         using var db = store.Open();
         using var initial = db.Sql("PRAGMA user_version");
@@ -57,13 +57,24 @@ public sealed class ShelfIndex(ShelfStore store, IndexState state, MeiliClient m
         foreach (var (archive, version) in zips)
         {
             if (version is "removing" or "importing") continue;
-            var stamp = version + "|" + index.Archives.GetValueOrDefault(archive);
-            if (sources.GetValueOrDefault(archive) == stamp) continue;
+            var stamp = version + "|" + index.Archives.GetValueOrDefault(archive) + (filtered ? "|filtered" : "");
+            var unchanged = sources.GetValueOrDefault(archive) == stamp;
+            if (unchanged && !reconcile) continue;
             var query = new MeiliSearchRequest
             {
                 Filter = [$"archive = '{archive.Replace("'", "\\'")}'"], HitsPerPage = 3000,
                 AttributesToRetrieve = ["uid","archive","file","ext","title","authors","authorList","series","seriesIndex","genres","lang","added"]
             };
+            if (unchanged)
+            {
+                // A withdrawal after a partial INPX can change membership while the
+                // surviving INPX rows and physical ZIP retain both fingerprints.
+                using var countInZip = db.Sql("SELECT count(*) FROM books WHERE archive=@p0", archive);
+                query.HitsPerPage = 1;
+                var first = await meili.SearchAsync(meili.IndexUid, query, ct);
+                if (first.TotalHits == (long)countInZip.ExecuteScalar()!) continue;
+                query.HitsPerPage = 3000;
+            }
             var books = new List<BookDocument>();
             while (true)
             {
@@ -81,7 +92,10 @@ public sealed class ShelfIndex(ShelfStore store, IndexState state, MeiliClient m
         using var count = db.Sql("SELECT count(*) FROM books");
         var actual = (long)count.ExecuteScalar()!;
         if (actual != index.Total && !zips.Values.Any(v => v is "removing" or "importing"))
+        {
+            if (!reconcile) return await Sync(ct, reconcile: true);
             throw new IOException($"Shelf has {actual} of {index.Total} rows.");
+        }
         store.Total = (int)actual;
         using var done = db.Sql("PRAGMA user_version=1");
         done.ExecuteNonQuery();

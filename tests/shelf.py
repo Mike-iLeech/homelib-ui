@@ -59,6 +59,8 @@ def check():
     uid = result["books"][-1]["uid"]
     assert a.api("search?work=" + uid)["total"] == 2
     assert a.api("search?notGenre=sf")["total"] == 0
+    assert a.api("search?notSeries=Cycle")["total"] == 1
+    assert a.api("search?series=Cycle&order=added")["total"] == 3
     assert a.api("search?notLang=RU")["total"] == 1
     author = "author=test%20writer&lang=RU"
     original = a.api("/api/search?catalog=true&" + author)["books"]
@@ -132,7 +134,7 @@ with TemporaryDirectory() as folder, container("-p", "127.0.0.1::8080", "-e", "M
         assert client.api("search?days=7")["total"] == 0
     print("PASS persistence after container replacement")
 
-    filtered = [s.replace("/library/data", "/library/filtered-data").replace("ScanSeconds=5", "ScanSeconds=1") for s in args[:-1]]
+    filtered = [s.replace("ScanSeconds=5", "ScanSeconds=1") for s in args[:-1]]
     filtered += ["-e", "Library__IncludeDeleted=false", "-e", "Meili__IndexUid=filtered", sys.argv[1]]
     with container(*filtered):
         guest = Client()
@@ -143,4 +145,23 @@ with TemporaryDirectory() as folder, container("-p", "127.0.0.1::8080", "-e", "M
         helpers.write_inpx(root / "library.inpx", ["Restored"])
         wait_for(lambda: guest.api("search?order=title")["total"] == 1)
         assert guest.api("search?order=title")["books"][0]["title"] == "Restored"
-    print("PASS withdrawal of the last filtered book and reinstatement")
+        def write_pair(second):
+            def row(num, deleted):
+                return chr(4).join(["Test,Author", "sf", "Title", "", "", str(num),
+                                    "100", str(num), deleted, "fb2", "2026-01-01", "en"])
+            with ZipFile(root / "library.inpx", "w") as z:
+                z.writestr("1.inp", row(1, "0") + (chr(10) + row(2, second) if second else ""))
+        with ZipFile(root / "1.zip", "a") as z:
+            z.writestr("2.fb2", "fixture")
+        write_pair("0")
+        wait_for(lambda: guest.api("search?order=title")["total"] == 2)
+        before = guest.api("/api/status")["indexedAt"]
+        write_pair("")
+        wait_for(lambda: guest.api("/api/status")["indexedAt"] != before)
+        assert guest.api("search?order=title")["total"] == 2
+        write_pair("1")
+        wait_for(lambda: guest.api("search?order=title")["total"] == 1)
+    with container(*filtered):
+        wait_for(lambda: guest.api("profile")["index"]["ready"])
+        assert guest.api("search?order=title")["total"] == 1
+    print("PASS filtered withdrawal, restoration, partial INPX and restart with the same shelf")
