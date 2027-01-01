@@ -45,6 +45,7 @@ const { t } = useI18nState()
 
         <div
             class="min-h-0 flex-1 overflow-y-auto"
+            data-catalog-genres
             data-test="genre-list-scroll"
         >
             <ul

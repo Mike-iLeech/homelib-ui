@@ -32,6 +32,89 @@ afterEach(() => {
     vi.useRealTimers()
 })
 
+it("restores the filtered page and all scroll offsets, including after branching and rapid Back", async () => {
+    const entries: unknown[] = []
+    let index = 0
+    const history = {
+        scrollRestoration: "auto",
+        get state() {
+            return structuredClone(entries[index])
+        },
+        replaceState(value: unknown) {
+            entries[index] = structuredClone(value)
+        },
+        pushState(value: unknown) {
+            entries.splice(++index, entries.length, structuredClone(value))
+        },
+    }
+    const win = Object.assign(new EventTarget(), { history, scrollX: 0, scrollY: 0, scrollTo: vi.fn() })
+    const table = { scrollLeft: 51, scrollTo: vi.fn() }
+    const genres = { scrollTop: 77, scrollTo: vi.fn() }
+    vi.stubGlobal("window", win)
+    vi.stubGlobal("document", { querySelector: (selector: string) => (selector.includes("table") ? table : genres) })
+    state = scope.run(useServerLibrary)!
+    request.mockResolvedValueOnce(Response.json({ ready: true })).mockImplementation((url: string) => {
+        const params = new URL(url, "http://localhost").searchParams
+        return Promise.resolve(Response.json({ ...page, page: Number(params.get("page")) }))
+    })
+    const flush = async (ms = 0) => {
+        await nextTick()
+        await vi.advanceTimersByTimeAsync(ms)
+    }
+    function move(delta: number) {
+        index += delta
+        win.dispatchEvent(Object.assign(new Event("popstate"), { state: history.state }))
+    }
+
+    await state.bootstrap()
+    state.searchTerm.value = "Тол"
+    await flush(220)
+    state.searchTerm.value = "Толстой lang:ru"
+    await flush(220)
+    expect(index).toBe(1)
+    state.toggleGenreFilter("sf")
+    state.selectedYearFrom.value = 2008
+    await flush()
+    await state.nextPage()
+    win.scrollY = 1234
+    state.browse({ field: "author", value: "Лев Толстой" })
+    await flush()
+    win.scrollY = 321
+    state.browse({ field: "series", value: "ПСС" })
+    await flush()
+    win.scrollY = 100
+    const late = Promise.withResolvers<Response>()
+    request.mockReturnValueOnce(late.promise)
+    move(-1)
+    move(-1)
+    await flush()
+    late.resolve(Response.json(page))
+    await flush()
+    expect(index).toBe(3)
+    expect(state.currentPage.value).toBe(2)
+    expect(state.selectedYearFrom.value).toBe(2008)
+    expect(state.activeFilters.value).toEqual([{ field: "genre", value: "sf" }])
+    expect(state.searchTerm.value).toBe("Толстой lang:ru")
+    expect(win.scrollTo).toHaveBeenLastCalledWith(0, 1234)
+    expect(table.scrollTo).toHaveBeenLastCalledWith(51, 0)
+    expect(genres.scrollTo).toHaveBeenLastCalledWith(0, 77)
+    win.scrollY = 1234
+    move(1)
+    await flush()
+    expect(state.activeFilters.value).toEqual([{ field: "author", value: "Лев Толстой" }])
+    expect(win.scrollTo).toHaveBeenLastCalledWith(0, 321)
+    move(-1)
+    await flush()
+    win.scrollY = 456
+    state.browse({ field: "lang", value: "fr" })
+    await flush()
+    move(-1)
+    await flush()
+    expect(win.scrollTo).toHaveBeenLastCalledWith(0, 456)
+    scope.stop()
+    expect(history.scrollRestoration).toBe("auto")
+})
+
 it("waits for the server and loads one page without a worker, INPX or IndexedDB", async () => {
     request
         .mockResolvedValueOnce(Response.json({ ready: false, percent: 40 }))

@@ -1,8 +1,9 @@
-import { computed, onScopeDispose, reactive, ref, watch } from "vue"
+import { computed, nextTick, onScopeDispose, reactive, ref, watch } from "vue"
 
 import { apiClient, saveBlob } from "../services/apiClient"
 import { loadGenreLabels } from "../services/genreLabelsService"
 import { localeRef, translate as t } from "../services/i18n"
+import { type CatalogView, useCatalogHistory } from "./catalogHistory"
 
 export type BookFilter = { field: "author" | "series" | "genre" | "lang"; value: string }
 const languageToken = /(?:^|\s)lang:([\w-]+)(?=\s|$)/i
@@ -94,7 +95,33 @@ export function useServerLibrary() {
     }
     onScopeDispose(cancel)
 
-    async function load(number = 1, checkStatus = false) {
+    function view(number: number): CatalogView {
+        return {
+            page: number,
+            term: searchTerm.value,
+            exact: exact.value && { ...exact.value },
+            genres: [...selectedGenres.value],
+            from: selectedYearFrom.value,
+            to: selectedYearTo.value,
+        }
+    }
+
+    let restoringForm = false
+    let editing = false
+    const navigation = typeof window === "undefined" ? null : useCatalogHistory(view(1), restore)
+
+    function restore(saved: CatalogView) {
+        editing = false
+        restoringForm = true
+        searchTerm.value = saved.term
+        selectedGenres.value = [...saved.genres]
+        selectedYearFrom.value = saved.from
+        selectedYearTo.value = saved.to
+        exact.value = saved.exact
+        return load(saved.page, !isReady.value, true)
+    }
+
+    async function load(number = 1, checkStatus = false, restoring = false) {
         cancel()
         request = new AbortController()
         const { signal } = request
@@ -107,7 +134,7 @@ export function useServerLibrary() {
                 status.value = snapshot
                 if (snapshot.error || snapshot.phase === "Failed") throw new Error(snapshot.phase)
                 if (!snapshot.ready) {
-                    timer = setTimeout(bootstrap, 3000)
+                    timer = setTimeout(() => load(number, true, restoring), 3000)
                     return
                 }
             }
@@ -128,20 +155,36 @@ export function useServerLibrary() {
 
             const result: Page = await apiClient.search(params, signal)
             if (signal.aborted) return
-            page.value = result
-            if (number === 1) {
+            // Only page one includes all selectable genres, including untagged books.
+            if (restoring && number > 1) {
+                params.set("page", "1")
+                params.set("size", "1")
+                const facets: Page = await apiClient.search(params, signal)
+                if (signal.aborted) return
+                genreCounts.value = facets.genreCounts
+            } else if (number === 1 || restoring) {
                 genreCounts.value = result.genreCounts
-                // Use collection-wide bounds so one search cannot constrain the next.
-                if (checkStatus) {
-                    const years = Object.keys(result.yearCounts)
-                        .map(Number)
-                        .filter((y) => y > 1000)
-                    if (years.length) availableYearRange.value = { min: Math.min(...years), max: Math.max(...years) }
-                }
+            }
+            if (checkStatus) {
+                // A reload can start on a filtered page. Keep the range collection-wide.
+                const bounds: Page = restoring
+                    ? await apiClient.search(new URLSearchParams("catalog=true&page=1&size=1"), signal)
+                    : result
+                if (signal.aborted) return
+                const years = Object.keys(bounds.yearCounts)
+                    .map(Number)
+                    .filter((y) => y > 1000)
+                if (years.length) availableYearRange.value = { min: Math.min(...years), max: Math.max(...years) }
+            }
+            if (!restoring && !checkStatus && number !== currentPage.value) navigation?.visit(view(number), false)
+            page.value = result
+            if (restoring) {
+                await nextTick()
+                if (!signal.aborted) navigation?.restoreScroll()
             }
         } catch {
             if (!signal.aborted) {
-                if (number === 1 && page.value) {
+                if ((number === 1 || restoring) && page.value) {
                     page.value = { ...page.value, books: [], page: 1, total: 0, totalPages: 0 }
                 }
                 error.value = t("error.serverSearch")
@@ -152,18 +195,33 @@ export function useServerLibrary() {
     }
 
     function bootstrap() {
+        if (navigation?.initial) return restore(navigation.initial)
         return load(1, true)
     }
 
     watch([searchTerm, selectedGenres, selectedYearFrom, selectedYearTo, exact], (next, prev) => {
+        if (restoringForm) {
+            restoringForm = false
+            return
+        }
         cancel()
         isLoading.value = true
         const typing = next[0] !== prev[0] && next[0] !== ""
-        if (typing && exact.value?.field === "lang" && languageToken.test(next[0])) exact.value = null
-        timer = setTimeout(() => load(), typing ? 220 : 0)
+        if (typing && exact.value?.field === "lang" && languageToken.test(next[0])) {
+            exact.value = null
+            return
+        }
+        function search() {
+            navigation?.visit(view(1), typing && editing)
+            editing = typing
+            return load()
+        }
+        if (typing) timer = setTimeout(search, 220)
+        else void search()
     })
 
     function goToPage(number: number) {
+        editing = false
         if (!isLoading.value && isReady.value && number >= 1 && number <= totalPages.value) return load(number)
     }
 
@@ -216,6 +274,9 @@ export function useServerLibrary() {
         genreFacets,
         toggleGenreFilter,
         searchTerm,
+        beginSearch: () => {
+            editing = false
+        },
         browse,
         activeFilters,
         removeFilter,

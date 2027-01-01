@@ -11,7 +11,7 @@ const useLibrary =
 <script setup lang="ts">
 import { useLocalStorage } from "@vueuse/core"
 
-import { onMounted, ref, watch } from "vue"
+import { nextTick, onMounted, ref, watch } from "vue"
 
 import SearchBar from "../components/molecules/SearchBar.vue"
 import BooksTable from "../components/organisms/BooksTable.vue"
@@ -26,8 +26,9 @@ const server = "browse" in state ? state : null
 const { t } = useI18nState()
 const results = ref<HTMLElement>()
 
-function browse(filter: BookFilter) {
+async function browse(filter: BookFilter) {
     server?.browse(filter)
+    await nextTick()
     results.value?.focus({ preventScroll: true })
     results.value?.scrollIntoView({ block: "start" })
 }
@@ -153,6 +154,7 @@ onMounted(() => {
                     data-test="search-bar"
                     :filtered="totalFilteredBooks"
                     :total="totalBooks"
+                    @focusin="server?.beginSearch()"
                 />
 
                 <div

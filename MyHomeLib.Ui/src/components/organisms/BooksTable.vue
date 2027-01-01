@@ -27,6 +27,7 @@ const { t } = useI18nState()
     <section data-test="books-table-root">
         <div
             class="overflow-x-auto"
+            data-catalog-table
             data-test="books-table-scroll"
         >
             <table
