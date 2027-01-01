@@ -79,3 +79,26 @@ it("resets the page, combines filters and discards late results", async () => {
     expect(state.currentPage.value).toBe(1)
     expect(state.totalFilteredBooks.value).toBe(2)
 })
+
+it("keeps the form usable after a failed query and sends the language separately", async () => {
+    request
+        .mockResolvedValueOnce(Response.json({ ready: true, totalBooks: 100 }))
+        .mockResolvedValueOnce(Response.json(page))
+        .mockResolvedValueOnce(new Response(null, { status: 414 }))
+        .mockResolvedValueOnce(Response.json(page))
+    await state.bootstrap()
+    state.searchTerm.value = "bad query"
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(220)
+    expect(state.isReady.value).toBe(true)
+    expect(state.error.value).toBeTruthy()
+    expect(state.filteredBooks.value).toEqual([])
+    state.searchTerm.value = "Толстой ru"
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(220)
+    const params = new URL(request.mock.calls[3][0], "http://localhost").searchParams
+    expect(params.get("q")).toBe("Толстой")
+    expect(params.get("lang")).toBe("ru")
+    expect(state.error.value).toBe("")
+    expect(state.filteredBooks.value).toHaveLength(1)
+})
