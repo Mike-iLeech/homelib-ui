@@ -140,7 +140,7 @@ Search config: fields `title/authors/series/lang`, `combineWith: "AND"`, `prefix
 
 The switch is `VITE_STANDALONE`, read by [endpointStore.ts](MyHomeLib.Ui/src/services/endpointStore.ts). Both configs inline every asset (`viteSingleFile`, `assetsInlineLimit: 100 MB`).
 
-CI ([build-standalone-pages.yml](.github/workflows/build-standalone-pages.yml)) rebuilds `docs/index.html` on every push to master and commits it back — hence the recurring `ci: update standalone docs bundle` commits. CI does **not** run tests, lint, typecheck, or `dotnet build`; run those locally before pushing.
+[PR checks](.github/workflows/ci.yml) run type checking, ESLint, Vitest, the standalone build, the Docker build and library integration tests with synthetic data. The separate [Pages workflow](.github/workflows/build-standalone-pages.yml) rebuilds and commits `docs/index.html` on matching pushes to main or master.
 
 ## INPX format
 

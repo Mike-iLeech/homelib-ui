@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            inpx-parser/package-lock.json
+            MyHomeLib.Ui/package-lock.json
+      - name: Build INPX parser
+        working-directory: inpx-parser
+        run: npm ci && npm run build
+      - name: Check types, lint and run UI tests
+        working-directory: MyHomeLib.Ui
+        run: |
+          npm ci
+          npm run ts
+          npm exec -- eslint src
+          npm test
+          npm run build-standalone
+
+  library:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check SMB configuration
+        run: python3 tests/smb-setup.py
+      - name: Build the application and fetch the search engine
+        run: |
+          docker build -t homelib:ci .
+          docker pull getmeili/meilisearch:v1.24
+      - name: First run and administrator registration
+        run: python3 -u tests/first-run.py homelib:ci
+      - name: Archive updates and share outages
+        run: python3 -u tests/local-refresh.py homelib:ci
+      # The application container writes root-owned SQLite files in these two temporary fixtures.
+      - name: Search, user shelves and downloads
+        run: sudo python3 -u tests/shelf.py homelib:ci
+      - name: Library switching and mark recovery
+        run: sudo python3 -u tests/change-library.py homelib:ci
