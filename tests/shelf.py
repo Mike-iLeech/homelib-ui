@@ -87,6 +87,24 @@ def check():
     a.api("mark", mark, 204)
     a.api("follow", dict(name="Test Writer", remove=False), 204)
     a.api("preset", dict(name="Saved", query="lang=ru", remove=False), 204)
+    writer = dict(name="Test Writer", remove=False)
+    a.api("favorite-author", writer, 409, False)
+    a.api("favorite-author", dict(name=" "), 400)
+    a.api("favorite-author", writer, 204)
+    assert a.api("profile")["favoriteAuthor"] == "Test Writer"
+    assert not b.api("profile").get("favoriteAuthor")
+    assert a.api("profile")["counts"] == dict(read=1, reading=0, want=0, dropped=0, favorites=1)
+    assert not any(b.api("profile")["counts"].values())
+    for status in ("reading", "want", "dropped", "read"):
+        a.api("mark", dict(mark, status=status), 204)
+        counts = a.api("profile")["counts"]
+        assert counts[status] == counts["favorites"] == 1 and sum(counts.values()) == 2
+    a.api("favorite-author", dict(name="Other Author"), 204)
+    assert a.api("profile")["favoriteAuthor"] == "Other Author"
+    a.api("favorite-author", dict(name="Other Author", remove=True), 204)
+    assert not a.api("profile").get("favoriteAuthor") and a.api("profile")["follows"] == ["Test Writer"]
+    a.api("favorite-author", writer, 204)
+    print("PASS profile counts, favorite author, change, clear, account isolation")
     assert a.api("search?shelf=feed")["total"] == 0
     for shelf in ["list:Test", "favorites", "rated", "read"]:
         assert a.api("search?shelf=" + shelf)["total"] == 1
@@ -94,6 +112,8 @@ def check():
     assert not any(b.api("profile")[k] for k in ["marks", "follows", "presets"])
     a.api("logout", {}, 204)
     a.api("mark", mark, 401)
+    a.api("favorite-author", writer, 401)
+    assert "counts" not in a.api("profile")
     a.login("USER", False)
     assert a.api("profile")["marks"][0]["stars"] == 5
     print("PASS login, logout, CSRF header, personal filters and account isolation")
@@ -107,8 +127,12 @@ def check():
     wait_for(lambda: a.api("search?shelf=feed")["total"] == 1)
     assert a.api("search?days=7")["total"] == 1
     assert b.api("search?shelf=feed")["total"] == 0
+    fresh_uid = a.api("search?shelf=feed")["books"][0]["uid"]
+    a.api("mark", dict(mark, uid=fresh_uid), 204)
+    assert a.api("profile")["counts"]["read"] == 2
     (root / "3.zip").unlink()
     wait_for(lambda: a.api("search?shelf=feed")["total"] == 0, attempts=165)
+    assert a.api("profile")["counts"]["read"] == a.api("profile")["counts"]["favorites"] == 1
     print("PASS ZIP, series, history, new arrival, author feed, removal")
     return a
 
@@ -135,6 +159,7 @@ with TemporaryDirectory() as folder, container("-p", "127.0.0.1::8080", "-e", "M
     with container(*args):
         wait_for(lambda: client.api("profile")["index"]["ready"])
         assert client.api("search?shelf=favorites")["total"] == 1
+        assert client.api("profile")["favoriteAuthor"] == "Test Writer"
         assert client.api("search?days=7")["total"] == 0
     print("PASS persistence after container replacement")
 

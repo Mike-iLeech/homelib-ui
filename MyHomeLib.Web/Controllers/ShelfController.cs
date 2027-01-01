@@ -33,11 +33,25 @@ public partial class ShelfController(ShelfStore store, LibrarySearchService sear
         using var marks = db.Sql("""
             SELECT uid,favorite,status,stars,shelves,downloaded FROM marks WHERE owner=@p0 ORDER BY downloaded DESC
             """, Owner);
+        using var favoriteAuthor = db.Sql("SELECT author FROM favorite_authors WHERE owner=@p0", Owner);
+        // Keep marks for withdrawn archives, but count only books that can be opened.
+        using var counts = db.Sql("""
+            SELECT count(*) FILTER (WHERE status='reading'), count(*) FILTER (WHERE status='want'),
+                   count(*) FILTER (WHERE status='read'), count(*) FILTER (WHERE status='dropped'),
+                   count(*) FILTER (WHERE favorite=1)
+            FROM marks m JOIN books b ON b.uid=m.uid WHERE m.owner=@p0
+            """, Owner);
         using var follows = db.Sql("SELECT author FROM follows WHERE owner=@p0 ORDER BY author", Owner);
         using var presets = db.Sql("SELECT name,query FROM presets WHERE owner=@p0 ORDER BY name", Owner);
         return Ok(new
         {
             index, name, id = Owner,
+            favoriteAuthor = favoriteAuthor.ExecuteScalar() as string,
+            counts = store.Ready ? counts.Rows(r => new
+            {
+                reading = r.GetInt64(0), want = r.GetInt64(1), read = r.GetInt64(2),
+                dropped = r.GetInt64(3), favorites = r.GetInt64(4)
+            }).Single() : null,
             marks = marks.Rows(r => new
             {
                 uid = r.GetString(0), favorite = r.GetBoolean(1), status = r.GetString(2),
@@ -113,6 +127,20 @@ public partial class ShelfController(ShelfStore store, LibrarySearchService sear
     }
 
     public record Preference(string Name, string? Query, bool Remove);
+
+    [HttpPost("favorite-author"), Authorize, RequestSizeLimit(4096)]
+    public IActionResult SetFavoriteAuthor(Preference body)
+    {
+        if (!Current) return Conflict();
+        if (!ValidName(body.Name)) return BadRequest();
+        using var db = store.Open();
+        using var cmd = db.Sql(body.Remove
+            ? "DELETE FROM favorite_authors WHERE owner=@p0 AND author=@p1"
+            : "INSERT INTO favorite_authors(owner,author) VALUES(@p0,@p1) ON CONFLICT(owner) DO UPDATE SET author=excluded.author",
+            Owner, body.Name);
+        cmd.ExecuteNonQuery();
+        return NoContent();
+    }
 
     [HttpPost("follow"), HttpPost("preset"), Authorize, RequestSizeLimit(16000)]
     public IActionResult PreferenceChange(Preference body)

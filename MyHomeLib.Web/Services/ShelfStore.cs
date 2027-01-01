@@ -21,6 +21,7 @@ public sealed class ShelfStore
                 status TEXT DEFAULT '', stars INTEGER DEFAULT 0, shelves TEXT DEFAULT '[]', downloaded INTEGER DEFAULT 0,
                 PRIMARY KEY(owner,uid));
             CREATE TABLE IF NOT EXISTS follows(owner TEXT, author TEXT, since INTEGER, PRIMARY KEY(owner,author));
+            CREATE TABLE IF NOT EXISTS favorite_authors(owner TEXT PRIMARY KEY, author TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS presets(owner TEXT, name TEXT, query TEXT, PRIMARY KEY(owner,name));
             CREATE TABLE IF NOT EXISTS sources(archive TEXT PRIMARY KEY, stamp TEXT);
             CREATE TABLE IF NOT EXISTS books(uid TEXT PRIMARY KEY, archive TEXT, file TEXT, title TEXT,

@@ -109,6 +109,20 @@ onMounted(async () => {
                                     : tr("+ Подписаться", "+ Follow")
                             }}
                         </button>
+                        <button
+                            v-if="shelf.profile?.id"
+                            :aria-pressed="shelf.profile.favoriteAuthor === name"
+                            class="btn btn-xs"
+                            :class="{ 'border-amber-500/50 bg-amber-400/20': shelf.profile.favoriteAuthor === name }"
+                            :disabled="shelf.busy"
+                            @click="shelf.setFavoriteAuthor(name, shelf.profile.favoriteAuthor === name)"
+                        >
+                            {{
+                                shelf.profile.favoriteAuthor === name
+                                    ? tr("★ Любимый автор", "★ Favorite author")
+                                    : tr("☆ Сделать любимым", "☆ Set as favorite")
+                            }}
+                        </button>
                     </div>
                     <p
                         v-if="book.series"

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue"
 import { type Shelf, type Catalog, tr } from "../../composables/useShelf"
+import ProfileCard from "./ProfileCard.vue"
 const { shelf, catalog } = defineProps<{ shelf: Shelf; catalog: Catalog }>()
 const extra = catalog.extra
 const profile = computed(() => shelf.profile)
@@ -13,6 +14,7 @@ watch(
     (active) => {
         if (active) {
             dialog.value?.showModal()
+            if (profile.value?.id) void shelf.refresh()
         }
     },
 )
@@ -57,10 +59,14 @@ function toggleMode() {
     </button>
     <dialog
         ref="dialog"
+        :aria-label="profile?.id ? tr('Профиль', 'Profile') : tr('Вход и регистрация', 'Sign in / Register')"
         class="modal"
         @close="closeAccount"
     >
-        <article class="modal-box max-w-sm">
+        <article
+            class="modal-box p-4 sm:p-6"
+            :class="profile?.id ? 'max-w-xl' : 'max-w-sm'"
+        >
             <button
                 :aria-label="tr('Закрыть', 'Close')"
                 class="btn btn-ghost btn-circle btn-sm absolute top-3 right-3"
@@ -69,9 +75,14 @@ function toggleMode() {
                 ✕
             </button>
             <template v-if="profile?.id">
-                <h2 class="mb-4 text-xl font-bold">{{ profile.name }}</h2>
+                <ProfileCard
+                    v-if="shelf.account"
+                    :key="profile.id"
+                    :shelf="shelf"
+                />
                 <button
-                    class="btn btn-outline"
+                    class="btn btn-outline btn-sm mt-5"
+                    :disabled="shelf.busy"
                     @click="
                         shelf.send('logout', {}).then((ok) => {
                             if (ok) dialog?.close()

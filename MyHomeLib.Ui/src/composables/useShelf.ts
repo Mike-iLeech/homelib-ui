@@ -25,6 +25,8 @@ type Profile = {
     id?: string
     name?: string
     marks?: Mark[]
+    counts?: Record<keyof ReturnType<typeof statuses> | "favorites", number> | null
+    favoriteAuthor?: string | null
     follows?: string[]
     presets?: { name: string; query: string }[]
     index: { ready: boolean; checked: number; total: number; skipped: number }
@@ -205,6 +207,7 @@ export function useShelf(catalog: Catalog) {
         send,
         bundle,
         follow,
+        setFavoriteAuthor: (name: string, remove = false) => send("favorite-author", { name, remove }),
         sortBy: (key: string) => catalog.update({ order: catalog.extra.value.order === key ? "-" + key : key }),
         showCard(book?: Book) {
             error.value = ""
