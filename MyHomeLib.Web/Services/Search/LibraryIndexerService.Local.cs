@@ -93,23 +93,13 @@ public partial class LibraryIndexerService
             else if (await RemoveMissingAsync(stored, files, stable, ct)) return null;
         }
 
-        // Without INPX rows we cannot tell whether a book has been withdrawn.
-        if (!_config.IncludeDeleted)
-        {
-            if (_config.RemoveMissingArchives)
-            {
-                var changed = false;
-                foreach (var (name, version) in stable)
-                    if (stored.Archives.ContainsKey(name))
-                        changed |= (stored.LocalZips ??= []).TryAdd(name, version);
-                if (changed) await meili.SaveIndexStateAsync(stored, ct);
-            }
-            return appliedInpx;
-        }
+        if (!_config.IncludeDeleted && !_config.RemoveMissingArchives) return appliedInpx;
         stored.LocalZips ??= [];
         foreach (var (name, version) in stable)
         {
             ct.ThrowIfCancellationRequested();
+            // In filtered mode only revalidate stamps of archives already indexed from INPX.
+            if (!_config.IncludeDeleted && !stored.Archives.ContainsKey(name)) continue;
             if (stored.LocalZips.GetValueOrDefault(name) == version) continue;
             try
             {

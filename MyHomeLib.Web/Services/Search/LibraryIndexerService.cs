@@ -69,11 +69,13 @@ public partial class LibraryIndexerService(
         Pagination = new MeiliPaginationSettings { MaxTotalHits = LibrarySearchService.MaxReachableHits },
     };
 
+    private bool MonitorsLocalFiles => _config.LocalScanSeconds > 0 && !string.IsNullOrWhiteSpace(_config.InpxPath)
+        && !string.IsNullOrWhiteSpace(_config.ArchiveDirectory);
+
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         var delay = PassRetryDelay;
-        var monitor = _config.LocalScanSeconds > 0 && !string.IsNullOrWhiteSpace(_config.InpxPath)
-            && !string.IsNullOrWhiteSpace(_config.ArchiveDirectory);
+        var monitor = MonitorsLocalFiles;
 
         try
         {
@@ -133,6 +135,9 @@ public partial class LibraryIndexerService(
     /// </summary>
     public async Task<IndexOutcome> IndexAsync(CancellationToken ct, bool monitor = false)
     {
+        if (!monitor && MonitorsLocalFiles && _config.RemoveMissingArchives)
+            throw new InvalidOperationException("The INPX-only index command cannot update a library with RemoveMissingArchives. Use the web service with Library__ForceReindex=true for a rebuild.");
+
         state.Set(IndexPhase.WaitingForSearchEngine, "Waiting for the search engine");
 
         if (!await meili.WaitUntilHealthyAsync(TimeSpan.FromMinutes(5), ct))

@@ -28,8 +28,8 @@ def container(*args):
             docker("stop", cid)
 
 
-def wait_for(check):
-    for _ in range(90):
+def wait_for(check, attempts=90):
+    for _ in range(attempts):
         try:
             if check():
                 return
@@ -179,10 +179,18 @@ def verify_upgrade(root, url):
     print("PASS migration from INPX-only index")
     with launch("0", filtered=True):
         wait_for(lambda: books() == 4)
-    with launch("1", filtered=True):
+    with launch("1", filtered=True) as app:
         wait_for(lambda: books() == 4)
         time.sleep(2)
+        for i in range(1, 4):
+            (root / f"{i}.zip").touch()
         (root / "4.zip").rename(root / "4.part")
+        wait_for(lambda: books() == 3)
+        cli = subprocess.run(["docker", "exec", app, "dotnet", "MyHomeLib.Web.dll", "index", "--force"],
+                             capture_output=True, text=True, timeout=30)
+        assert cli.returncode == 1 and "RemoveMissingArchives" in cli.stdout + cli.stderr
+        assert books() == 3
+    with launch("1", filtered=True):
         wait_for(lambda: books() == 3)
         (root / "4.part").rename(root / "4.zip")
         wait_for(lambda: books() == 4)
@@ -313,7 +321,8 @@ def verify_removals(folder, engine, url, image):
         assert count() == 6 and all(books()[name] == book for name, book in original.items())
         before = json.loads(get("/api/status"))["indexedAt"]
         (root / "1.part").replace(first)
-        wait_for(lambda: json.loads(get("/api/status"))["indexedAt"] != before)
+        # Startup retries after 15 seconds, then builds and swaps two indexes.
+        wait_for(lambda: json.loads(get("/api/status"))["indexedAt"] != before, attempts=200)
         assert count() == 6
         assert all(books()[name] == book for name, book in original.items())
     print("PASS failed replacement retained index, healthy replacement succeeded")
