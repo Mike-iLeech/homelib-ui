@@ -49,7 +49,7 @@ const messages = {
             noGenre: "Без жанра",
         },
         yearRange: {
-            title: "Год издания",
+            title: "Год добавления",
             from: "От",
             to: "До",
             reset: "Сбросить",
@@ -174,7 +174,7 @@ const messages = {
             noGenre: "No genre",
         },
         yearRange: {
-            title: "Year",
+            title: "Year added",
             from: "From",
             to: "To",
             reset: "Reset",

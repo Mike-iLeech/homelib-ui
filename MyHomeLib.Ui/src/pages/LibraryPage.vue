@@ -150,6 +150,9 @@ onMounted(() => {
                 </p>
 
                 <BooksTable
+                    :aria-busy="isLoading"
+                    :inert="isLoading"
+                    :class="{ 'opacity-60': isLoading }"
                     :books="filteredBooks"
                     :currentPage="currentPage"
                     data-test="books-table"

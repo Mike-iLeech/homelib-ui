@@ -86,7 +86,8 @@ export function useServerLibrary() {
 
     async function load(number = 1, checkStatus = false) {
         cancel()
-        const { signal } = (request = new AbortController())
+        request = new AbortController()
+        const { signal } = request
         isLoading.value = true
         error.value = ""
         try {
@@ -128,7 +129,10 @@ export function useServerLibrary() {
                 }
             }
         } catch {
-            if (!signal.aborted) error.value = t("error.serverSearch")
+            if (!signal.aborted) {
+                if (number === 1) page.value = null
+                error.value = t("error.serverSearch")
+            }
         } finally {
             if (!signal.aborted) isLoading.value = false
         }
@@ -140,8 +144,13 @@ export function useServerLibrary() {
 
     watch([searchTerm, selectedGenres, selectedYearFrom, selectedYearTo], (next, prev) => {
         cancel()
+        isLoading.value = true
         timer = setTimeout(() => load(), next[0] !== prev[0] ? 220 : 0)
     })
+
+    function goToPage(number: number) {
+        if (!isLoading.value && isReady.value && number >= 1 && number <= totalPages.value) return load(number)
+    }
 
     function toggleGenreFilter(code: string) {
         const selected = selectedGenres.value
@@ -191,8 +200,8 @@ export function useServerLibrary() {
             selectedGenres.value = []
         },
         formatBookGenres: (book: Book) => book.genres.map(label).join(", ") || t("genres.noGenre"),
-        previousPage: () => load(Math.max(1, currentPage.value - 1)),
-        nextPage: () => load(Math.min(totalPages.value, currentPage.value + 1)),
+        previousPage: () => goToPage(currentPage.value - 1),
+        nextPage: () => goToPage(currentPage.value + 1),
         resetAll: () => {
             searchTerm.value = ""
             selectedGenres.value = []

@@ -61,7 +61,11 @@ it("resets the page, combines filters and discards late results", async () => {
     request.mockReturnValueOnce(late.promise).mockResolvedValueOnce(Response.json({ ...page, total: 2 }))
     state.searchTerm.value = "old"
     await nextTick()
+    await state.nextPage()
+    expect(request).toHaveBeenCalledTimes(3)
     await vi.advanceTimersByTimeAsync(220)
+    await state.previousPage()
+    expect(request).toHaveBeenCalledTimes(4)
     state.searchTerm.value = "new"
     state.toggleGenreFilter("sf")
     state.toggleGenreFilter("history")
@@ -72,5 +76,6 @@ it("resets the page, combines filters and discards late results", async () => {
     expect(request.mock.calls[4][0]).toBe("/api/search?catalog=true&page=1&q=new&genre=sf&genre=history&yearFrom=2020")
     late.resolve(Response.json(page))
     await vi.advanceTimersByTimeAsync(1)
+    expect(state.currentPage.value).toBe(1)
     expect(state.totalFilteredBooks.value).toBe(2)
 })

@@ -11,10 +11,9 @@ export default defineConfig({
         host: true,
         port: 5175,
         proxy: {
-            "/api": {
-                target: "https://books-api.alfeg.net:8443",
+            "^/(api|download|m)(/|$)": {
+                target: "http://127.0.0.1:5080",
                 changeOrigin: true,
-                secure: false,
             },
         },
     },
