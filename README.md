@@ -274,7 +274,7 @@ npm run dev
 - **Фильтры** — жанр, язык, автор, серия.
 - **Год** — это год **поступления книги в коллекцию**, а не год издания: даты издания в INPX нет.
 
-SPA (`/`) пока ищет по собственному индексу в браузере (MiniSearch), а не через Meilisearch.
+Основная страница (`/`) проверяет `/api/status` и запрашивает по 30 книг через `/api/search?catalog=true`. Поиск и фильтрацию выполняет Meilisearch. Книги скачиваются по UID через `/download/{uid}`.
 
 ---
 
@@ -293,7 +293,7 @@ TorrServe загружает только те фрагменты торрент
 
 - **Сервер** (~100–200 МБ): INPX держится в памяти только во время индексации, книги на диск не сохраняются.
 - **Meilisearch**: ~1,5–2 ГБ на диске под индекс ~700 000 книг. Пик потребления RAM приходится на индексацию и ограничивается `MEILI_MAX_INDEXING_MEMORY`.
-- **Браузер**: `/m` — единицы килобайт на страницу. SPA строит собственный индекс в IndexedDB и занимает ~300–500 МБ.
+- **Браузер** загружает страницу результатов и счётчики фильтров. Только отдельная standalone-сборка скачивает INPX и строит индекс в IndexedDB.
 
 ---
 
@@ -304,7 +304,7 @@ MyHomeLibServer.slnx
 ├── MyHomeLib.Library/   # Модель книги, парсер INPX, отпечаток коллекции (.NET)
 ├── MyHomeLib.Web/       # ASP.NET Core: индексация, поиск, OPDS, /m, загрузки
 ├── MyHomeLib.Ui/        # Vue 3 + TypeScript + Vite SPA
-└── inpx-parser/         # npm-пакет: парсер INPX для браузера (используется SPA)
+└── inpx-parser/         # парсер INPX для standalone-сборки
 ```
 
 ### Ключевые файлы
@@ -321,7 +321,8 @@ MyHomeLibServer.slnx
 | `MyHomeLib.Web/Services/HttpRangeStream.cs` | Seekable Stream поверх HTTP Range |
 | `MyHomeLib.Web/Controllers/OpdsController.cs` | OPDS 1.2 каталог |
 | `MyHomeLib.Web/Views/Thin/` | Страницы `/m` без JavaScript |
-| `MyHomeLib.Ui/src/workers/searchIndex.worker.ts` | MiniSearch в Web Worker (путь SPA) |
+| `MyHomeLib.Ui/src/composables/useServerLibrary.ts` | Поиск и фильтры основной страницы |
+| `MyHomeLib.Ui/src/workers/searchIndex.worker.ts` | MiniSearch в standalone-сборке |
 | `Dockerfile` | Многоэтапная сборка (.NET 10 + Node.js → ASP.NET runtime, порт 8080) |
 | `docker-compose.yml` | TorrServe + Meilisearch + MyHomeLib |
 
@@ -603,7 +604,7 @@ npm run dev
 - **Filters** — genre, language, author, series.
 - **Year** is the year a book **entered the collection**, not its publication year: the INPX carries no publication date.
 
-The SPA (`/`) still searches its own in-browser index (MiniSearch), not Meilisearch.
+The hosted SPA (`/`) checks `/api/status` and requests 30 books per page from `/api/search?catalog=true`. Meilisearch handles search and filters. Downloads use `/download/{uid}`.
 
 ---
 
@@ -620,7 +621,7 @@ Nothing is stored on the server. TorrServe fetches only the torrent pieces that 
 
 - **Server** (~100–200 MB): the INPX is held in memory only while indexing, and no book is written to disk.
 - **Meilisearch**: ~1.5–2 GB on disk for an index of ~700,000 books. RAM peaks during indexing and is capped by `MEILI_MAX_INDEXING_MEMORY`.
-- **Browser**: `/m` costs a few kilobytes per page. The SPA builds its own index in IndexedDB and uses ~300–500 MB.
+- **Browser** loads one page of results and facet counts. Only the standalone build downloads the INPX and builds an IndexedDB index.
 
 ---
 
@@ -631,7 +632,7 @@ MyHomeLibServer.slnx
 ├── MyHomeLib.Library/   # Book model, INPX parser, collection fingerprint (.NET)
 ├── MyHomeLib.Web/       # ASP.NET Core: indexing, search, OPDS, /m, downloads
 ├── MyHomeLib.Ui/        # Vue 3 + TypeScript + Vite SPA
-└── inpx-parser/         # npm package: browser-side INPX parser used by the SPA
+└── inpx-parser/         # browser-side INPX parser for the standalone build
 ```
 
 ### Key files
@@ -648,7 +649,8 @@ MyHomeLibServer.slnx
 | `MyHomeLib.Web/Services/HttpRangeStream.cs` | Seekable `Stream` backed by HTTP Range — lets `ZipArchive` read a remote ZIP without downloading all of it |
 | `MyHomeLib.Web/Controllers/OpdsController.cs` | OPDS 1.2 catalog |
 | `MyHomeLib.Web/Views/Thin/` | The no-JavaScript `/m` pages |
-| `MyHomeLib.Ui/src/workers/searchIndex.worker.ts` | MiniSearch in a Web Worker (the SPA path) |
+| `MyHomeLib.Ui/src/composables/useServerLibrary.ts` | Hosted search and filters |
+| `MyHomeLib.Ui/src/workers/searchIndex.worker.ts` | MiniSearch for the standalone build |
 | `Dockerfile` | Multi-stage build: .NET 10 SDK + Node.js → ASP.NET runtime, port 8080 |
 | `docker-compose.yml` | Starts TorrServe + Meilisearch + MyHomeLib |
 

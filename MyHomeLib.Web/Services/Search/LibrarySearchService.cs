@@ -38,6 +38,7 @@ public record BookSearchResult(
     int PageSize,
     int TotalPages,
     IReadOnlyDictionary<string, int> GenreCounts,
+    IReadOnlyDictionary<string, int> YearCounts,
     IReadOnlyDictionary<string, int> LangCounts,
     IReadOnlyDictionary<string, int> SeriesCounts,
     IReadOnlyDictionary<string, int> AuthorCounts)
@@ -70,17 +71,18 @@ public record SearchWithEntities(
 /// </summary>
 public class LibrarySearchService(MeiliClient meili, IndexState state)
 {
-    private static readonly string[] Facets = ["genres", "lang"];
+    private static readonly string[] Facets = ["genres", "lang", "year"];
+    private const string NoGenre = "__no_genre__";
 
     /// <summary>Above this many books, an author's series year spans are not computed.</summary>
     private const int SeriesSummaryLimit = 1000;
 
     /// <summary>
     /// Meilisearch stops counting at its maxTotalHits, so a larger result set reports exactly
-    /// this number rather than its real size. Callers show it as "100 000+" instead of
+    /// this number rather than its real size. Callers show it with a plus sign instead of
     /// stating a total that is not true. Must match the indexer's pagination setting.
     /// </summary>
-    public const int MaxReachableHits = 100_000;
+    public const int MaxReachableHits = 1_000_000;
 
     public async Task<BookSearchResult> SearchAsync(BookQuery query, CancellationToken ct = default)
     {
@@ -118,9 +120,24 @@ public class LibrarySearchService(MeiliClient meili, IndexState state)
             response.HitsPerPage,
             response.TotalPages,
             response.FacetDistribution?.GetValueOrDefault("genres") ?? new Dictionary<string, int>(),
+            response.FacetDistribution?.GetValueOrDefault("year") ?? new Dictionary<string, int>(),
             response.FacetDistribution?.GetValueOrDefault("lang") ?? new Dictionary<string, int>(),
             response.FacetDistribution?.GetValueOrDefault("series") ?? new Dictionary<string, int>(),
             response.FacetDistribution?.GetValueOrDefault("authorList") ?? new Dictionary<string, int>());
+    }
+
+    // Keep the OR filter selectable even when the current page is restricted to one genre.
+    public async Task<BookSearchResult> SearchCatalogAsync(BookQuery query, CancellationToken ct)
+    {
+        var page = await SearchAsync(query, ct);
+        var scope = query with { Page = 1, PageSize = 1 };
+        var facets = query.Genres is { Count: > 0 }
+            ? await SearchAsync(scope with { Genres = null }, ct)
+            : page;
+        var untagged = await SearchAsync(scope with { Genres = [NoGenre] }, ct);
+        var counts = new Dictionary<string, int>(facets.GenreCounts);
+        if (untagged.Total > 0) counts[NoGenre] = untagged.Total;
+        return page with { GenreCounts = counts, YearCounts = facets.YearCounts };
     }
 
     /// <summary>
@@ -259,7 +276,7 @@ public class LibrarySearchService(MeiliClient meili, IndexState state)
         {
             var codes = query.Genres
                 .Where(g => !string.IsNullOrWhiteSpace(g))
-                .Select(g => $"genres = {Quote(g)}");
+                .Select(g => g == NoGenre ? "genres IS EMPTY" : $"genres = {Quote(g)}");
 
             var joined = string.Join(" OR ", codes);
             if (!string.IsNullOrEmpty(joined)) filters.Add($"({joined})");

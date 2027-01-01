@@ -6,7 +6,7 @@ import { setLocale, useI18nState } from "../../services/i18n"
 import EndpointSettings from "../molecules/EndpointSettings.vue"
 
 /**
- * Shown while the browser-side index is being downloaded and built.
+ * Shown while connecting to the library or waiting for the catalog.
  *
  * This replaced the magnet gate: the server decides which library it serves, so there is
  * nothing left to ask the user for. Endpoint settings stay, because a standalone build still
@@ -106,11 +106,6 @@ const onLocaleToggle = (event: Event) => {
                 </div>
             </div>
 
-            <!--
-                Building the index takes 30-60s in the browser. The server-rendered pages are
-                ready immediately and work on anything, so the way out is offered up front
-                rather than hidden in a menu.
-            -->
             <p
                 class="text-base-content/70 text-sm"
                 data-test="library-loading-lite-hint"

@@ -16,6 +16,7 @@ const messages = {
         app: { title: "Поиск MyHomeLib" },
         common: {
             hash: "Хеш",
+            version: "Версия",
             lastUpdate: "Последнее обновление: {value}",
             cache: "кэш",
             backend: "сервер",
@@ -91,6 +92,7 @@ const messages = {
             parsingWithTotal: "Индексация книг: {processed}/{total} ({percent}%)",
             parsingSimple: "Индексация книг: {percent}%",
             loadingCache: "Загрузка библиотеки...",
+            serverIndex: "Сервер готовит каталог…",
             loadingCacheHints: {
                 libraryStillLoading: "Библиотека все еще загружается.",
                 dontBeNervous: "Не волнуйтесь.",
@@ -130,6 +132,7 @@ const messages = {
             inpxParseFailed: "Не удалось разобрать INPX payload.",
             reindexFailed: "Не удалось выполнить переиндексацию.",
             downloadFailed: "Не удалось скачать файл.",
+            serverSearch: "Не удалось загрузить результаты с сервера. Повторите запрос.",
             savedLibraryFailed: "Не удалось загрузить сохранённую библиотеку.",
             inpxLoadFailed: "Не удалось загрузить библиотеку из INPX.",
         },
@@ -138,6 +141,7 @@ const messages = {
         app: { title: "MyHomeLib Search" },
         common: {
             hash: "Hash",
+            version: "Version",
             lastUpdate: "Last update: {value}",
             cache: "cache",
             backend: "backend",
@@ -213,6 +217,7 @@ const messages = {
             parsingWithTotal: "Indexing books: {processed}/{total} ({percent}%)",
             parsingSimple: "Indexing books: {percent}%",
             loadingCache: "Loading books database...",
+            serverIndex: "The server is preparing the catalog…",
             loadingCacheHints: {
                 libraryStillLoading: "Library is still loading.",
                 dontBeNervous: "Don't be nervous.",
@@ -252,6 +257,7 @@ const messages = {
             inpxParseFailed: "Failed to parse INPX payload.",
             reindexFailed: "Failed to reindex.",
             downloadFailed: "Download failed.",
+            serverSearch: "Could not load results from the server. Please try again.",
             savedLibraryFailed: "Failed to load saved library.",
             inpxLoadFailed: "Failed to load library from INPX.",
         },

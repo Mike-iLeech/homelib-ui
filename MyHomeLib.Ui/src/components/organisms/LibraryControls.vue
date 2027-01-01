@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from "vue"
 
-import { getApiBase } from "../../services/endpointStore"
+import { getApiBase, IS_STANDALONE } from "../../services/endpointStore"
 import { setLocale, useI18nState } from "../../services/i18n"
 import type { LibraryMetadata } from "../../types/library"
 
@@ -248,7 +248,7 @@ function lastDescriptionLine() {
                     class="text-base-content/70 md:px-4"
                     data-test="library-controls-hash"
                 >
-                    {{ t("common.hash") }}:
+                    {{ t(IS_STANDALONE ? "common.hash" : "common.version") }}:
                     <a
                         class="hover:text-primary inline-flex items-baseline gap-1 font-mono underline transition-colors"
                         data-test="library-controls-hash-link"
@@ -283,7 +283,7 @@ function lastDescriptionLine() {
                     class="text-base-content/70 md:pl-4"
                     data-test="library-controls-books-count"
                 >
-                    {{ booksCountText(metadata.totalBooks) }}
+                    {{ booksCountText(metadata.totalBooks ?? 0) }}
                 </p>
                 <!-- <p
                     v-if="lastUpdatedAt"

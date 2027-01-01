@@ -8,16 +8,15 @@ function getJsonHeaders() {
     }
 }
 
-async function requestArrayBuffer(
-    url: string,
-    body: unknown,
+export async function fetchInpx(
+    magnetUri: string,
     onProgress?: (progress: { downloadedBytes: number; totalBytes: number | null; percent: number | null }) => void,
 ) {
-    const response = await fetch(url, {
+    const response = await fetch(`${getApiBase()}/api/library/inpx`, {
         method: "POST",
         credentials: "same-origin",
         headers: getJsonHeaders(),
-        body: JSON.stringify(body),
+        body: JSON.stringify({ magnetUri }),
     })
 
     if (!response.ok) {
@@ -69,6 +68,18 @@ async function requestArrayBuffer(
     return bytes.buffer
 }
 
+export function saveBlob(blob: Blob, fileName: string) {
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement("a")
+    anchor.href = url
+    anchor.download = fileName
+    anchor.style.display = "none"
+    document.body.appendChild(anchor)
+    anchor.click()
+    anchor.remove()
+    URL.revokeObjectURL(url)
+}
+
 function parseDownloadName(contentDisposition: string | null) {
     if (!contentDisposition) return "book.bin"
 
@@ -84,14 +95,18 @@ export const apiClient = {
      * Identity and indexing state of the library this server serves. The SPA no longer asks
      * the user for a magnet URI, so the collection identity has to come from the server.
      */
-    async status(): Promise<{
+    async status(signal?: AbortSignal): Promise<{
         collectionTitle: string | null
         collectionVersion: string | null
         totalBooks: number
         ready: boolean
         phase: string
+        percent: number
+        error: string | null
+        indexedAt: string | null
     }> {
         const response = await fetch(`${getApiBase()}/api/status`, {
+            signal,
             method: "GET",
             credentials: "same-origin",
             headers: { "Accept-Language": getCurrentLocale() },
@@ -102,20 +117,21 @@ export const apiClient = {
         return response.json()
     },
 
-    async fetchInpx(
-        magnetUri: string,
-        onProgress?: (progress: { downloadedBytes: number; totalBytes: number | null; percent: number | null }) => void,
-    ) {
-        return requestArrayBuffer(`${getApiBase()}/api/library/inpx`, { magnetUri }, onProgress)
+    async search(params: URLSearchParams, signal: AbortSignal) {
+        const response = await fetch(`${getApiBase()}/api/search?${params}`, { signal })
+        if (!response.ok) throw new Error(`Search failed with ${response.status}`)
+        return response.json()
     },
 
     async downloadBook(payload: Record<string, unknown>) {
-        const response = await fetch(`${getApiBase()}/api/library/download`, {
-            method: "POST",
-            credentials: "same-origin",
-            headers: getJsonHeaders(),
-            body: JSON.stringify(payload),
-        })
+        const response = payload.uid
+            ? await fetch(`${getApiBase()}/download/${encodeURIComponent(String(payload.uid))}`)
+            : await fetch(`${getApiBase()}/api/library/download`, {
+                  method: "POST",
+                  credentials: "same-origin",
+                  headers: getJsonHeaders(),
+                  body: JSON.stringify(payload),
+              })
 
         if (!response.ok) {
             const errorText = await response.text()

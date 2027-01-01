@@ -1,3 +1,12 @@
+<script lang="ts">
+import { useServerLibrary } from "../composables/useServerLibrary"
+
+// Only the standalone HTML build ships the INPX parser and browser index worker.
+const useLibrary = import.meta.env.VITE_STANDALONE === "true"
+    ? (await import("../composables/useLibraryState")).useLibraryState
+    : useServerLibrary
+</script>
+
 <script setup lang="ts">
 import { useLocalStorage } from "@vueuse/core"
 
@@ -8,9 +17,8 @@ import BooksTable from "../components/organisms/BooksTable.vue"
 import GenreSidebar from "../components/organisms/GenreSidebar.vue"
 import LibraryControls from "../components/organisms/LibraryControls.vue"
 import LibraryLoading from "../components/organisms/LibraryLoading.vue"
-import { useLibraryState } from "../composables/useLibraryState"
 
-const state = useLibraryState()
+const state = useLibrary()
 const THEME_STORAGE_KEY = "mhl-ui-theme"
 const selectedTheme = useLocalStorage<string>(THEME_STORAGE_KEY, "light")
 const {

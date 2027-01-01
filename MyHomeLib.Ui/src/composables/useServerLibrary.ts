@@ -1,0 +1,214 @@
+import { computed, onScopeDispose, reactive, ref, watch } from "vue"
+
+import { apiClient, saveBlob } from "../services/apiClient"
+import { loadGenreLabels } from "../services/genreLabelsService"
+import { localeRef, translate as t } from "../services/i18n"
+
+type Book = {
+    uid: string
+    genres: string[]
+    archive: string
+    added: string
+    file: string
+    ext: string
+}
+
+type Page = {
+    books: Book[]
+    page: number
+    pageSize: number
+    total: number
+    totalPages: number
+    genreCounts: Record<string, number>
+    yearCounts: Record<string, number>
+    langCounts: Record<string, number>
+}
+
+export function useServerLibrary() {
+    const status = ref<Awaited<ReturnType<typeof apiClient.status>> | null>(null)
+    const page = ref<Page | null>(null)
+    const searchTerm = ref("")
+    const selectedGenres = ref<string[]>([])
+    const selectedYearFrom = ref<number | null>(null)
+    const selectedYearTo = ref<number | null>(null)
+    const availableYearRange = ref<{ min: number; max: number } | null>(null)
+    const genreCounts = ref<Record<string, number>>({})
+    const labels = ref(new Map<string, string>())
+    const languages = new Set<string>()
+    const downloadingById = reactive<Record<string, boolean>>({})
+    const error = ref("")
+    const isLoading = ref(false)
+    let request: AbortController | undefined
+    let timer: ReturnType<typeof setTimeout>
+
+    const totalBooks = computed(() => status.value?.totalBooks ?? 0)
+    const metadata = computed(() => ({
+        title: status.value?.collectionTitle ?? "",
+        description: status.value?.collectionTitle ?? "",
+        totalBooks: totalBooks.value,
+    }))
+    const isReady = computed(() => page.value !== null)
+    const currentPage = computed(() => page.value?.page ?? 1)
+    const totalPages = computed(() => Math.max(1, page.value?.totalPages ?? 1))
+    const filteredBooks = computed(() =>
+        (page.value?.books ?? []).map((book) => ({
+            ...book,
+            id: book.uid,
+            archiveFile: book.archive,
+            date: book.added,
+        })),
+    )
+    const visibleRange = computed(() => {
+        if (!page.value?.books.length) return { start: 0, end: 0 }
+        const start = (page.value.page - 1) * page.value.pageSize + 1
+        return { start, end: start + page.value.books.length - 1 }
+    })
+
+    watch(
+        localeRef,
+        async () => {
+            labels.value = await loadGenreLabels()
+        },
+        { immediate: true },
+    )
+    const label = (code: string) => (code === "__no_genre__" ? t("genres.noGenre") : (labels.value.get(code) ?? code))
+    const genreFacets = computed(() =>
+        Object.entries(genreCounts.value)
+            .map(([genre, count]) => ({ genre, count, label: label(genre) }))
+            .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, localeRef.value)),
+    )
+
+    function cancel() {
+        clearTimeout(timer)
+        request?.abort()
+    }
+    onScopeDispose(cancel)
+
+    async function load(number = 1, checkStatus = false) {
+        cancel()
+        const { signal } = (request = new AbortController())
+        isLoading.value = true
+        error.value = ""
+        try {
+            if (checkStatus) {
+                const snapshot = await apiClient.status(signal)
+                if (signal.aborted) return
+                status.value = snapshot
+                if (snapshot.error || snapshot.phase === "Failed") throw new Error(snapshot.phase)
+                if (!snapshot.ready) {
+                    timer = setTimeout(bootstrap, 3000)
+                    return
+                }
+            }
+
+            const params = new URLSearchParams({ catalog: "true", page: String(number) })
+            const term = searchTerm.value.trim()
+            if (term) {
+                const lang = term.toLowerCase()
+                if (languages.has(lang)) params.set("lang", lang)
+                else params.set("q", term)
+            }
+            for (const code of selectedGenres.value) params.append("genre", code)
+            if (selectedYearFrom.value) params.set("yearFrom", String(selectedYearFrom.value))
+            if (selectedYearTo.value) params.set("yearTo", String(selectedYearTo.value))
+
+            const result: Page = await apiClient.search(params, signal)
+            if (signal.aborted) return
+            page.value = result
+            if (number === 1) {
+                genreCounts.value = result.genreCounts
+                if (!selectedYearFrom.value && !selectedYearTo.value) {
+                    const years = Object.keys(result.yearCounts)
+                        .map(Number)
+                        .filter((y) => y > 1000)
+                    if (years.length) availableYearRange.value = { min: Math.min(...years), max: Math.max(...years) }
+                }
+                if (!term && !selectedGenres.value.length) {
+                    for (const code of Object.keys(result.langCounts)) languages.add(code)
+                }
+            }
+        } catch {
+            if (!signal.aborted) error.value = t("error.serverSearch")
+        } finally {
+            if (!signal.aborted) isLoading.value = false
+        }
+    }
+
+    function bootstrap() {
+        return load(1, true)
+    }
+
+    watch([searchTerm, selectedGenres, selectedYearFrom, selectedYearTo], (next, prev) => {
+        cancel()
+        timer = setTimeout(() => load(), next[0] !== prev[0] ? 220 : 0)
+    })
+
+    function toggleGenreFilter(code: string) {
+        const selected = selectedGenres.value
+        selectedGenres.value = selected.includes(code) ? selected.filter((g) => g !== code) : [...selected, code]
+    }
+
+    function clearYearFilter() {
+        selectedYearFrom.value = selectedYearTo.value = null
+    }
+
+    async function downloadBook(book: Book) {
+        downloadingById[book.uid] = true
+        error.value = ""
+        try {
+            const { blob, fileName } = await apiClient.downloadBook({ uid: book.uid })
+            saveBlob(blob, fileName || `${book.file}.${book.ext}`)
+        } catch {
+            error.value = t("error.downloadFailed")
+        } finally {
+            delete downloadingById[book.uid]
+        }
+    }
+
+    return {
+        bootstrap,
+        isReady,
+        isLoading,
+        error,
+        metadata,
+        totalBooks,
+        selectedYearFrom,
+        selectedYearTo,
+        availableYearRange,
+        clearYearFilter,
+        selectedGenres,
+        genreFacets,
+        toggleGenreFilter,
+        searchTerm,
+        filteredBooks,
+        currentPage,
+        totalPages,
+        visibleRange,
+        downloadBook,
+        downloadingById,
+        totalFilteredBooks: computed(() => page.value?.total ?? 0),
+        clearGenreFilters: () => {
+            selectedGenres.value = []
+        },
+        formatBookGenres: (book: Book) => book.genres.map(label).join(", ") || t("genres.noGenre"),
+        previousPage: () => load(Math.max(1, currentPage.value - 1)),
+        nextPage: () => load(Math.min(totalPages.value, currentPage.value + 1)),
+        resetAll: () => {
+            searchTerm.value = ""
+            selectedGenres.value = []
+            clearYearFilter()
+        },
+        magnetHash: computed(() => status.value?.collectionVersion || "—"),
+        magnetUri: "/api/status",
+        hasCache: false,
+        lastUpdatedAt: computed(() => status.value?.indexedAt ?? ""),
+        isReindexing: false,
+        progressLabel: computed(() => (status.value && !status.value.ready ? t("status.serverIndex") : "")),
+        indexProgress: computed(() => ({
+            phase: isReady.value ? "ready" : "server",
+            processed: 0,
+            total: totalBooks.value,
+            percent: status.value?.percent ?? 0,
+        })),
+    }
+}

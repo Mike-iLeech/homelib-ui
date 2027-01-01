@@ -24,11 +24,12 @@ public class SearchController(LibrarySearchService search, IndexState state) : C
         [FromQuery] int page = 1,
         [FromQuery] int size = 30,
         [FromQuery] string? sort = null,
+        [FromQuery] bool catalog = false,
         CancellationToken ct = default)
     {
         if (!state.IsReady) return NotReady();
 
-        var found = await search.SearchWithEntitiesAsync(new BookQuery(
+        var query = new BookQuery(
             Q: q,
             Genres: genres,
             Lang: lang,
@@ -37,7 +38,10 @@ public class SearchController(LibrarySearchService search, IndexState state) : C
             Author: author,
             Page: page,
             PageSize: size,
-            NewestFirst: string.Equals(sort, "new", StringComparison.OrdinalIgnoreCase)), ct);
+            NewestFirst: string.Equals(sort, "new", StringComparison.OrdinalIgnoreCase));
+        if (catalog) return Ok(await search.SearchCatalogAsync(query, ct));
+
+        var found = await search.SearchWithEntitiesAsync(query, ct);
 
         var result = found.Books;
 
