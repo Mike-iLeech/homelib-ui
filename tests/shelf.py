@@ -178,7 +178,12 @@ def check():
     assert a.api("profile")["collectionCounts"] == {renamed: 2, "Fresh only": 1}
     assert a.api("search?" + urllib.parse.urlencode({"shelf": "list:" + renamed}))["total"] == 2
     assert a.api("search?shelf=list:Test")["total"] == 0
+    stale = dict(mark, previousShelves=["Test"])
+    a.api("mark", stale, 204)
+    a.api("mark", dict(stale, shelves=["Test", "Another"]), 412)
+    assert a.api("profile")["collectionCounts"] == {renamed: 2, "Fresh only": 1}
     a.api("collection", dict(name=renamed, remove=True), 204)
+    a.api("mark", stale, 204)
     assert a.api("profile")["collectionCounts"] == {"Fresh only": 1}
     assert b.api("profile")["collectionCounts"] == {"Test": 1}
     for item in before:

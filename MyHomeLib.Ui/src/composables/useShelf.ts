@@ -130,6 +130,14 @@ export function useShelf(catalog: Catalog) {
                 },
                 body: JSON.stringify(body),
             })
+            if (action === "mark" && response.status === 412) {
+                await refresh()
+                error.value = tr(
+                    "Подборки этой книги изменились. Откройте карточку заново.",
+                    "Collections for this book changed. Reopen the book card.",
+                )
+                return false
+            }
             if (!response.ok) {
                 error.value =
                     response.status === 429

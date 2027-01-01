@@ -9,13 +9,15 @@ const emit = defineEmits<{ download: [book: Book] }>()
 const dialog = ref<HTMLDialogElement>()
 const info = ref<Record<string, string>>()
 const missing = ref(false)
+const previousShelves = [...(shelf.marks.get(book.uid)?.shelves ?? [])]
 const mark = reactive({
     uid: book.uid,
     favorite: false,
     stars: 0,
     status: "",
     ...shelf.marks.get(book.uid),
-    shelves: [...(shelf.marks.get(book.uid)?.shelves ?? [])],
+    shelves: [...previousShelves],
+    previousShelves,
 })
 const list = ref("")
 function addList() {

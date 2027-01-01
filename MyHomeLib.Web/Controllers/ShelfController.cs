@@ -112,9 +112,10 @@ public partial class ShelfController(ShelfStore store, LibrarySearchService sear
         return NoContent();
     }
 
-    public record Mark(string Uid, bool Favorite, string Status, int Stars, string[] Shelves);
+    public record Mark(string Uid, bool Favorite, string Status, int Stars, string[] Shelves,
+        string[]? PreviousShelves = null);
 
-    [HttpPost("mark"), Authorize, RequestSizeLimit(16000)]
+    [HttpPost("mark"), Authorize, RequestSizeLimit(65536)]
     public async Task<IActionResult> SaveMark(Mark mark, CancellationToken ct)
     {
         if (!Current) return Conflict();
@@ -123,13 +124,25 @@ public partial class ShelfController(ShelfStore store, LibrarySearchService sear
             || mark.Shelves.Length > 30 || mark.Shelves.Any(s => !ValidName(s))) return BadRequest();
         if (await search.GetBookAsync(mark.Uid, ct) == null) return NotFound();
         using var db = store.Open();
+        using var tx = db.BeginTransaction();
+        // An open book card must not restore a collection renamed or deleted in another tab.
+        if (mark.PreviousShelves is { } previous)
+        {
+            using var read = db.Sql("SELECT shelves FROM marks WHERE owner=@p0 AND uid=@p1", Owner, mark.Uid);
+            read.Transaction = tx;
+            var current = JsonSerializer.Deserialize<string[]>(read.ExecuteScalar() as string ?? "[]")!;
+            if (previous.SequenceEqual(mark.Shelves)) mark = mark with { Shelves = current };
+            else if (!previous.SequenceEqual(current)) return StatusCode(StatusCodes.Status412PreconditionFailed);
+        }
         using var update = db.Sql("""
             INSERT INTO marks(owner,uid,favorite,status,stars,shelves) VALUES(@p0,@p1,@p2,@p3,@p4,@p5)
             ON CONFLICT(owner,uid) DO UPDATE SET favorite=excluded.favorite,status=excluded.status,
                 stars=excluded.stars,shelves=excluded.shelves
             """, Owner, mark.Uid, mark.Favorite, mark.Status, mark.Stars,
             JsonSerializer.Serialize(mark.Shelves.Select(s => s.Trim()).Distinct()));
+        update.Transaction = tx;
         update.ExecuteNonQuery();
+        tx.Commit();
         return NoContent();
     }
 
