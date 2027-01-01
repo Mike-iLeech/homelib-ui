@@ -85,6 +85,8 @@ def compose(config, *args, **kwargs):
                                project["name"], "-f", str(config), *args], check=True, **kwargs)
     except subprocess.CalledProcessError:
         if private:
+            if args[0] == "up":
+                raise ValueError("Не удалось запустить сервисы. Проверьте Docker, порт 5080 и доступ к тому SMB.") from None
             if "setup" in args:
                 raise ValueError("Проверьте доступ к библиотеке, один INPX и ZIP с FB2 в сетевой папке.") from None
             if "down" in args:

@@ -75,6 +75,15 @@ class SmbSetup(unittest.TestCase):
                         self.assertEqual(project["volumes"]["books"],
                                          dict(external=True, name=project["name"] + "_books"))
 
+    def test_startup_error_hides_driver_details(self):
+        with tempfile.TemporaryDirectory() as folder:
+            config = Path(folder) / "compose.json"
+            config.write_text(json.dumps(dict(name="test", volumes=dict(books=dict(external=True)))))
+            failure = subprocess.CalledProcessError(1, ["docker"], stderr=PASSWORD)
+            with patch("subprocess.run", side_effect=failure), self.assertRaisesRegex(ValueError, "5080") as error:
+                install.compose(config, "up", "-d")
+            self.assertNotIn(PASSWORD, str(error.exception))
+
     @patch("install.getpass.getpass", side_effect=[PASSWORD, "admin-only", "admin-only"])
     @patch("builtins.input", side_effect=[USER, "Admin"])
     def test_terminal_preset(self, prompt, hidden):
