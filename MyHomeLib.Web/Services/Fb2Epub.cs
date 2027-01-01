@@ -168,7 +168,7 @@ internal static class Fb2Epub
                 "strong" or "sub" or "sup" or "code" or "table" or "tr" or "th" or "td" => name,
                 "emphasis" => "em", "strikethrough" => "s", "cite" or "epigraph" => "blockquote",
                 "empty-line" => "br", "image" => "img",
-                "section" or "title" or "poem" or "stanza" => "div",
+                "section" or "title" or "annotation" or "poem" or "stanza" => "div",
                 _ => "span"
             };
             var node = new XElement(Html + tag);

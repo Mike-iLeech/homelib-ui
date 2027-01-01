@@ -53,7 +53,7 @@ def archive(number, titles):
 <annotation><p>Зелёный космос</p></annotation><translator><last-name>Петров</last-name></translator>
 <coverpage><image x:href="#a"/></coverpage></title-info><publish-info><publisher>Мир</publisher>
 <year>1969</year><isbn>123</isbn></publish-info></description>
-<body><section><title><p>Глава 1</p></title><p>Тест <emphasis>текста</emphasis> &amp; <a x:href="#note">1</a></p>
+<body><section><title><p>Глава 1</p></title><annotation><p>Краткое содержание</p></annotation><p>Тест <emphasis>текста</emphasis> &amp; <a x:href="#note">1</a></p>
 <image x:href="#a"/><p><a x:href="javascript:bad">Безопасная ссылка</a></p></section></body>
 <body name="notes"><section id="note"><p>Сноска</p></section></body>
 <binary id="a">/9j/AAAA</binary></FictionBook>""".encode("cp1251"))
@@ -81,6 +81,8 @@ def check_epub(data):
         html = ET.fromstring(z.read(path))
         assert html.find(f".//*[@id='{target}']") is not None
         assert html.find(".//{*}em").text == "текста"
+        assert html.find(".//{*}span/{*}p") is None
+        assert "Краткое содержание" in "".join(html.itertext())
         assert len(html.findall(".//{*}img")) == 2 and b"javascript:" not in z.read(path)
         ref = html.find(".//{*}a").attrib["href"]
         assert ref.startswith("#") and "Сноска" in "".join(html.find(f".//*[@id='{ref[1:]}']").itertext())

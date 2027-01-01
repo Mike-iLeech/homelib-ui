@@ -72,9 +72,18 @@ onMounted(async () => {
                         :uid="book.uid"
                     />
                     <DownloadButtons
+                        v-if="book.ext?.toLowerCase() === 'fb2'"
                         :busy="catalog.downloadingById[book.uid]"
                         @download="emit('download', book, $event)"
                     />
+                    <button
+                        v-else
+                        class="btn btn-primary btn-sm"
+                        :disabled="catalog.downloadingById[book.uid]"
+                        @click="emit('download', book, 'fb2')"
+                    >
+                        {{ tr("Скачать", "Download") }} {{ book.ext?.toUpperCase() }}
+                    </button>
                     <DownloadButtons
                         v-if="book.series"
                         :busy="shelf.bundleBusy"
