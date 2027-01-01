@@ -156,6 +156,13 @@ def wizard(path):
             server.handle_request()
 
 
+def check_shelf(config):
+    # Compose would silently recreate a missing accounts volume when restoring just the configuration.
+    volume = json.loads(config.read_text())["name"] + "_shelf"
+    if subprocess.run(["docker", "volume", "inspect", volume], stdout=subprocess.DEVNULL).returncode:
+        raise ValueError(f"Проверьте подключение к Docker и восстановите том учётных записей {volume}.")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Установка MyHomeLib")
     parser.add_argument("--library", help=r"/srv/books или \\NAS\Books")
@@ -169,6 +176,8 @@ def main():
     if CONFIG.parent.exists() and not CONFIG.is_file():
         sys.exit("В .homelib нет compose.json. Восстановите файл конфигурации.")
     subprocess.run(["docker", "compose", "version"], check=True)
+    if CONFIG.exists():
+        check_shelf(CONFIG)
     subprocess.run(["docker", "build", "-t", IMAGE, str(ROOT)], check=True)
     if not CONFIG.exists():
         if args.terminal:

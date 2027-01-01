@@ -50,6 +50,7 @@ with tempfile.TemporaryDirectory() as folder:
     with ZipFile(books / "1.zip", "w") as archive:
         archive.writestr("1.fb2", "fixture")
     setup(books)
+    install.check_shelf(config)
     original = config.read_text()
     assert password not in original and json.loads(original)["services"]["app"]["volumes"][0]["read_only"]
     try:
@@ -83,3 +84,9 @@ with tempfile.TemporaryDirectory() as folder:
             info = helpers.docker("inspect", "-f", identity, cid)
             assert json.loads(original)["name"] in info and helpers.docker("inspect", "-f", identity, cid) == info
         install.compose(config, "down", "--volumes")
+    try:
+        install.check_shelf(config)
+        raise AssertionError("Missing shelf accepted")
+    except ValueError as error:
+        assert json.loads(original)["name"] + "_shelf" in str(error)
+        print("PASS missing account volume blocks update")
