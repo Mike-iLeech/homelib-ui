@@ -48,11 +48,13 @@ public partial class LibraryIndexerService
                 }
                 var stable = StableFiles(previous, files);
                 previous = files;
-                if (stable.Count > 0) appliedInpx = await ScanStableAsync(stable, appliedInpx, ct);
+                if (stable.Count > 0) appliedInpx = await ScanStableAsync(files, stable, appliedInpx, ct);
+                else ResetMissing();
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 // A failed Meilisearch write may have consumed the last pending ZIP.
+                ResetMissing();
                 appliedInpx = null;
                 logger.LogWarning(ex, "[Index] local scan failed, will retry");
             }
@@ -61,8 +63,8 @@ public partial class LibraryIndexerService
         }
     }
 
-    private async Task<string?> ScanStableAsync(Dictionary<string, string> stable, string? appliedInpx,
-        CancellationToken ct)
+    private async Task<string?> ScanStableAsync(Dictionary<string, string> files,
+        Dictionary<string, string> stable, string? appliedInpx, CancellationToken ct)
     {
         var stored = await meili.GetIndexStateAsync(ct)
             ?? throw new InvalidOperationException("Missing local index state.");
@@ -83,6 +85,12 @@ public partial class LibraryIndexerService
                 appliedInpx = null;
                 logger.LogWarning(ex, "[Index] cannot refresh local INPX yet");
             }
+        }
+
+        if (_config.RemoveMissingArchives)
+        {
+            if (appliedInpx == null || appliedInpx != stamp) ResetMissing();
+            else if (await RemoveMissingAsync(stored, files, stable, ct)) return null;
         }
 
         // Without INPX rows we cannot tell whether a book has been withdrawn.

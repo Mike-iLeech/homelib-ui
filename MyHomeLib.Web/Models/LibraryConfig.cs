@@ -22,6 +22,9 @@ public class LibraryConfig
     /// <summary>Poll local ZIPs and INPX in serve mode. Zero disables automatic additions.</summary>
     public int LocalScanSeconds { get; set; }
 
+    /// <summary>Remove books only after confirming a local ZIP is missing on a healthy share.</summary>
+    public bool RemoveMissingArchives { get; set; }
+
     /// <summary>Human-readable collection name, shown in OPDS and the thin UI.</summary>
     public string Title { get; set; } = "MyHomeLib";
 

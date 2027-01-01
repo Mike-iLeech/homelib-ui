@@ -161,6 +161,18 @@ Library__InpxPath="D:\books\flibusta_fb2_local.inpx"
 после завершения. Проверка на тестовых данных требует Docker и локальных образов
 приложения и Meilisearch v1.24 — `python3 tests/local-refresh.py IMAGE`.
 
+#### Удаление книг при удалении ZIP
+
+Для локальной папки включите `Library__RemoveMissingArchives=true` вместе с опросом.
+После трёх успешных проверок подряд с одним и тем же списком пропавших ZIP сервер удалит
+из поиска только книги этих архивов. Папка остаётся доступной только для чтения.
+Возврат архива запускает импорт, даже если его имя, размер и дата сохранились.
+
+Сервер проверяет отсутствие файлов по отдельности, открывает INPX и другой известный ZIP.
+Ошибка доступа, пустая папка или пропажа более 10% известных архивов сбрасывает отсчёт.
+В небольшой коллекции допускается удаление одного ZIP. Последний архив и последние книги
+автоматически не удаляются. Для намеренной массовой очистки нужна отдельная пересборка.
+
 ### Индексация из командной строки
 
 Индекс можно построить без запуска веб-сервера — удобно для cron или шага деплоя:
@@ -203,6 +215,7 @@ npm run dev
 | `InpxPath` | Для локального индекса | — | Путь к файлу INPX для индексации и загрузки в браузер |
 | `ArchiveDirectory` | Для локальных ZIP | — | Каталог с архивами из INPX. Подключите его только для чтения. Приоритет перед TorrServe |
 | `LocalScanSeconds` | Нет | 0 | Интервал проверки локальных архивов и INPX в секундах. 0 отключает проверку |
+| `RemoveMissingArchives` | Нет | false | Убирать книги после подтверждённого удаления локального ZIP |
 | `Title` | Нет | `MyHomeLib` | Название коллекции, если его нет в самом INPX |
 | `ForceReindex` | Нет | `false` | Переиндексировать при старте, даже если ничего не изменилось |
 | `IncludeDeleted` | Нет | `true` | Индексировать книги, помеченные в INPX как удалённые. Флаг означает «снято с сайта», а не «нет в торренте» — файл почти всегда на месте |
@@ -527,6 +540,17 @@ Missing rows are kept. With `IncludeDeleted=false`, explicit withdrawals remove 
 Copy large files under temporary extensions and rename when complete. The synthetic test
 requires Docker and cached app and Meilisearch v1.24 images — `python3 tests/local-refresh.py IMAGE`.
 
+#### Removing books when a ZIP is deleted
+
+Enable `Library__RemoveMissingArchives=true` alongside local polling. After three successful
+scans with the same missing ZIPs, the server removes just their books from search. The
+directory stays read-only. Restoring a ZIP triggers import even if its timestamp is unchanged.
+
+Each check confirms individual file absence and opens the INPX and another known ZIP.
+Access errors, an empty directory or loss of more than 10% of known archives reset the
+counter. Small collections allow one removal. Automatic removal never drops the last
+archive or empties the index. Use a separate rebuild for intentional bulk removals.
+
 ### Indexing from the command line
 
 The index can be built without starting the web server — handy for cron or a deploy step:
@@ -569,6 +593,7 @@ npm run dev
 | `InpxPath` | For a local index | — | INPX file used for indexing and served to the browser |
 | `ArchiveDirectory` | For local ZIPs | — | Read-only directory containing the ZIPs named in the INPX. Takes precedence over TorrServe |
 | `LocalScanSeconds` | No | 0 | Local ZIP and INPX polling interval in seconds. 0 disables polling |
+| `RemoveMissingArchives` | No | false | Remove books after confirming a local ZIP was deleted |
 | `Title` | No | `MyHomeLib` | Collection name, used when the INPX does not carry one |
 | `ForceReindex` | No | `false` | Rebuild on startup even when nothing changed |
 | `IncludeDeleted` | No | `true` | Index books the INPX flags as deleted. The flag means "withdrawn from the website", not "missing from the torrent" — the file is almost always there |

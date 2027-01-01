@@ -175,6 +175,84 @@ def verify_upgrade(root, url):
     print("PASS migration from INPX-only index")
 
 
+def verify_removals(folder, engine, url, image):
+    root = Path(folder) / "catalog"
+    root.mkdir()
+    write_inpx(root / "library.inpx", ["First", "Second", "Third"])
+    data = b"<FictionBook><description><title-info><book-title>Extra</book-title>" \
+           b"</title-info></description></FictionBook>"
+    for name in ["1", "2", "3", "O'Neil", "o'neil"]:
+        with ZipFile(root / (name + ".zip"), "w") as z:
+            z.writestr(name + ".fb2", data)
+
+    def get(path):
+        with urllib.request.urlopen(url + path, timeout=3) as response:
+            return response.read()
+
+    def count():
+        return json.loads(get("/api/status"))["totalBooks"]
+
+    def books():
+        return {b["archive"]: (b["title"], b["uid"])
+                for b in json.loads(get("/api/search?catalog=true"))["books"]}
+
+    with container("--network", "container:" + engine, "-v", folder + ":/library:ro",
+                   "-e", "Library__InpxPath=/library/catalog/library.inpx",
+                   "-e", "Library__ArchiveDirectory=/library/catalog", "-e", "Library__LocalScanSeconds=1",
+                   "-e", "Library__RemoveMissingArchives=true", "-e", "Meili__IndexUid=removals",
+                   "-e", "Meili__Url=http://127.0.0.1:7700", image):
+        wait_for(lambda: count() == 5)
+        original = books()
+        assert len(original) == 5
+
+        # A failed enumeration, an empty mount, and a mount with only its INPX.
+        offline = root.with_name("offline")
+        root.rename(offline)
+        time.sleep(4)
+        assert books() == original
+        root.mkdir()
+        time.sleep(4)
+        assert books() == original
+        write_inpx(root / "library.inpx", ["First", "Second", "Third"])
+        time.sleep(5)
+        assert books() == original
+        (root / "library.inpx").unlink()
+        root.rmdir()
+        offline.rename(root)
+        time.sleep(3)
+
+        first = root / "1.zip"
+        first.rename(root / "1.part")
+        time.sleep(1.2)
+        (root / "1.part").rename(first)
+        time.sleep(3)
+        assert books() == original
+        first.rename(root / "1.part")
+        (root / "2.zip").rename(root / "2.part")
+        time.sleep(5)
+        assert books() == original
+        (root / "library.inpx").rename(root / "offline.inpx")
+        (root / "2.part").rename(root / "2.zip")
+        time.sleep(5)
+        assert books() == original
+        (root / "offline.inpx").rename(root / "library.inpx")
+        wait_for(lambda: count() == 4)
+        assert books() == {k: v for k, v in original.items() if k != "1.zip"}
+        (root / "1.part").rename(first)
+        wait_for(lambda: count() == 5)
+        assert books() == original
+        assert get("/download/" + original["1.zip"][1]) == data
+
+        extra = root / "O'Neil.zip"
+        extra.rename(root / "extra.part")
+        wait_for(lambda: count() == 4)
+        assert books() == {k: v for k, v in original.items() if k != extra.name}
+        (root / "extra.part").rename(extra)
+        wait_for(lambda: count() == 5)
+        assert books() == original
+    print("PASS share outage, empty mount, missing INPX, mass loss, temporary loss, exact removal and restoration")
+
+
 if __name__ == "__main__":
     with TemporaryDirectory() as folder, container(
         "-p", "127.0.0.1::8080", "-e", "MEILI_NO_ANALYTICS=true",
@@ -199,4 +277,5 @@ if __name__ == "__main__":
                     print(docker("logs", "--tail", "30", app))
                     raise
         verify_upgrade(root, url)
+        verify_removals(folder, engine, url, sys.argv[1])
     print("PASS unchanged container IDs and PIDs")

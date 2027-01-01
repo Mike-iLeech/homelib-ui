@@ -141,6 +141,10 @@ public partial class LibraryIndexerService(
         // library with nothing in it while cheerfully reporting a full count. Ask the index.
         var documentsHeld = await meili.CountDocumentsAsync(meili.IndexUid, ct);
 
+        // A crash between deleting UIDs and publishing the new total is recoverable.
+        if (monitor && stored?.LocalZips?.ContainsValue(Removing) == true && documentsHeld > 0)
+            stored.Total = documentsHeld;
+
         // A filtered library cannot inherit books extracted from ZIPs without an INPX row.
         var compatible = stored?.IncludeDeleted is bool previousMode
             ? previousMode == _config.IncludeDeleted
@@ -250,6 +254,9 @@ public partial class LibraryIndexerService(
             await Task.Delay(TimeSpan.FromSeconds(_config.LocalScanSeconds), ct);
             var stable = StableFiles(initialFiles, LocalFiles());
             if (!stable.Remove("")) throw new IOException("INPX changed during initial import.");
+            if (documentsHeld > 0 && (stable.Count == 0 || (stored?.LocalZips is { Count: > 0 } known
+                && UnsafeDrop(known.Count, known.Keys.Count(name => !stable.ContainsKey(name))))))
+                throw new IOException("Local archive directory incomplete. Keeping the existing index.");
             state.Set(IndexPhase.Indexing, "Indexing local archives");
             await meili.DeleteAllDocumentsAsync(meili.IndexUid, ct);
             using var stream = new MemoryStream(inpx, writable: false);
