@@ -3,12 +3,15 @@ import { computed, nextTick, onScopeDispose, reactive, ref, watch } from "vue"
 import { apiClient, saveBlob } from "../services/apiClient"
 import { loadGenreLabels } from "../services/genreLabelsService"
 import { localeRef, translate as t } from "../services/i18n"
-import { type CatalogView, useCatalogHistory } from "./catalogHistory"
+import { type CatalogView, filterKey, parseView, queryOf, useCatalogHistory } from "./catalogHistory"
 
-export type BookFilter = { field: "author" | "series" | "genre" | "lang"; value: string }
+export type BookFilter = { field: "author" | "series" | "genre" | "lang"; value: string; exclude?: boolean }
 const languageToken = /(?:^|\s)lang:([\w-]+)(?=\s|$)/i
 
-type Book = {
+export type Book = {
+    title: string
+    authors: string
+    size: number
     uid: string
     authorList: string[]
     series: string
@@ -36,6 +39,8 @@ export function useServerLibrary() {
     const page = ref<Page | null>(null)
     const searchTerm = ref("")
     const exact = ref<BookFilter[]>([])
+    const extra = ref<Record<string, string>>({})
+    const owner = ref("")
     const selectedGenres = ref<string[]>([])
     const selectedYearFrom = ref<number | null>(null)
     const selectedYearTo = ref<number | null>(null)
@@ -79,7 +84,7 @@ export function useServerLibrary() {
         { immediate: true },
     )
     const label = (code: string) => (code === "__no_genre__" ? t("genres.noGenre") : (labels.value.get(code) ?? code))
-    const activeFilters = computed(() => [
+    const activeFilters = computed<BookFilter[]>(() => [
         ...exact.value,
         ...selectedGenres.value.map((value) => ({ field: "genre" as const, value })),
     ])
@@ -98,6 +103,7 @@ export function useServerLibrary() {
     function view(number: number): CatalogView {
         return {
             page: number,
+            extra: { ...extra.value },
             term: searchTerm.value,
             exact: exact.value.map((filter) => ({ ...filter })),
             genres: [...selectedGenres.value],
@@ -113,6 +119,7 @@ export function useServerLibrary() {
     function restore(saved: CatalogView) {
         editing = false
         restoringForm = true
+        extra.value = { ...saved.extra }
         searchTerm.value = saved.term
         selectedGenres.value = [...saved.genres]
         selectedYearFrom.value = saved.from
@@ -140,7 +147,12 @@ export function useServerLibrary() {
             }
 
             const params = new URLSearchParams({ catalog: "true", page: String(number) })
-            for (const filter of exact.value) params.append(filter.field, filter.value)
+            for (const filter of exact.value) params.append(filterKey(filter), filter.value)
+            for (const [k, v] of Object.entries(extra.value)) if (v) params.set(k, v)
+            const extended = exact.value.some((f) => f.exclude) || Object.values(extra.value).some(Boolean)
+            if (extra.value.order?.endsWith("genres")) params.set("locale", localeRef.value)
+            const fetchPage = (p: URLSearchParams) =>
+                apiClient.search(p, signal, extended, extra.value.shelf ? owner.value : "")
             // Bare language codes can be title words, e.g. "It".
             const term = searchTerm.value
                 .replace(languageToken, (_, code: string) => {
@@ -153,13 +165,13 @@ export function useServerLibrary() {
             if (selectedYearFrom.value) params.set("yearFrom", String(selectedYearFrom.value))
             if (selectedYearTo.value) params.set("yearTo", String(selectedYearTo.value))
 
-            const result: Page = await apiClient.search(params, signal)
+            const result: Page = await fetchPage(params)
             if (signal.aborted) return
             // Only page one includes all selectable genres, including untagged books.
             if (restoring && number > 1) {
                 params.set("page", "1")
                 params.set("size", "1")
-                const facets: Page = await apiClient.search(params, signal)
+                const facets: Page = await fetchPage(params)
                 if (signal.aborted) return
                 genreCounts.value = facets.genreCounts
             } else if (number === 1 || restoring) {
@@ -184,10 +196,21 @@ export function useServerLibrary() {
             }
         } catch {
             if (!signal.aborted) {
+                if (!page.value && status.value?.ready && restoring) {
+                    page.value = {
+                        books: [],
+                        page: 1,
+                        total: 0,
+                        pageSize: 30,
+                        totalPages: 0,
+                        genreCounts: {},
+                        yearCounts: {},
+                    }
+                }
                 if ((number === 1 || restoring) && page.value) {
                     page.value = { ...page.value, books: [], page: 1, total: 0, totalPages: 0 }
                 }
-                error.value = t("error.serverSearch")
+                error.value = extra.value.shelf && !owner.value ? t("search.loginRequired") : t("error.serverSearch")
             }
         } finally {
             if (!signal.aborted) isLoading.value = false
@@ -199,7 +222,7 @@ export function useServerLibrary() {
         return load(1, true)
     }
 
-    watch([searchTerm, selectedGenres, selectedYearFrom, selectedYearTo, exact], (next, prev) => {
+    watch([searchTerm, selectedGenres, selectedYearFrom, selectedYearTo, exact, extra], (next, prev) => {
         if (restoringForm) {
             restoringForm = false
             return
@@ -207,8 +230,8 @@ export function useServerLibrary() {
         cancel()
         isLoading.value = true
         const typing = next[0] !== prev[0] && next[0] !== ""
-        if (typing && languageToken.test(next[0]) && exact.value.some((f) => f.field === "lang")) {
-            exact.value = exact.value.filter((f) => f.field !== "lang")
+        if (typing && languageToken.test(next[0]) && exact.value.some((f) => f.field === "lang" && !f.exclude)) {
+            exact.value = exact.value.filter((f) => f.field !== "lang" || f.exclude)
             return
         }
         function search() {
@@ -227,6 +250,8 @@ export function useServerLibrary() {
 
     function toggleGenreFilter(code: string) {
         const selected = selectedGenres.value
+        if (!selected.includes(code))
+            exact.value = exact.value.filter((f) => !(f.exclude && f.field === "genre" && f.value === code))
         selectedGenres.value = selected.includes(code) ? selected.filter((g) => g !== code) : [...selected, code]
     }
 
@@ -240,23 +265,34 @@ export function useServerLibrary() {
             clearYearFilter()
             selectedGenres.value = []
             exact.value = []
+            extra.value = {}
         }
         if (!filter) return true
         const { field, value } = filter
-        if (activeFilters.value.some((f) => f.field === field && f.value === value)) return false
+        const previous = activeFilters.value.find((f) => f.field === field && f.value === value)
+        if (previous && !!previous.exclude === !!filter.exclude) return false
+        if (previous) removeFilter(previous)
+        if (filter.exclude) {
+            if (field === "lang")
+                searchTerm.value = searchTerm.value
+                    .replace(languageToken, (s, c) => (c.toLowerCase() === value ? "" : s))
+                    .trim()
+            exact.value = [...exact.value, filter]
+            return true
+        }
         if (field === "lang" && languageToken.test(searchTerm.value)) return false
         if (field === "genre") {
             selectedGenres.value = [...selectedGenres.value, value]
         } else {
             // A book has one series and language, but may have several coauthors.
-            const keep = exact.value.filter((f) => field === "author" || f.field !== field)
+            const keep = exact.value.filter((f) => f.exclude || field === "author" || f.field !== field)
             exact.value = [...keep, filter]
         }
         return true
     }
 
     function removeFilter(filter: BookFilter) {
-        if (filter.field === "genre") toggleGenreFilter(filter.value)
+        if (filter.field === "genre" && !filter.exclude) toggleGenreFilter(filter.value)
         else exact.value = exact.value.filter((f) => f.field !== filter.field || f.value !== filter.value)
     }
 
@@ -264,7 +300,7 @@ export function useServerLibrary() {
         downloadingById[book.uid] = true
         error.value = ""
         try {
-            const { blob, fileName } = await apiClient.downloadBook({ uid: book.uid })
+            const { blob, fileName } = await apiClient.downloadBook({ uid: book.uid, owner: owner.value })
             saveBlob(blob, fileName || `${book.file}.${book.ext}`)
         } catch {
             error.value = t("error.downloadFailed")
@@ -275,6 +311,18 @@ export function useServerLibrary() {
 
     return {
         bootstrap,
+        owner,
+        extra,
+        update: (values: Record<string, string>) => {
+            extra.value = { ...extra.value, ...values }
+        },
+        query: () => queryOf(view(currentPage.value)),
+        openQuery: (query: string) => {
+            const saved = parseView(query)
+            navigation?.visit(saved, false)
+            return restore(saved)
+        },
+        reload: () => load(currentPage.value, false, true),
         isReady,
         isLoading,
         error,

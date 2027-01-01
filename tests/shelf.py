@@ -1,0 +1,129 @@
+"""Isolated API test. Run python3 tests/shelf.py IMAGE on a Docker host."""
+import http.cookiejar
+import importlib
+import io
+import json
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile
+
+helpers = importlib.import_module("local-refresh")
+container, wait_for = helpers.container, helpers.wait_for
+
+
+class Client:
+    def __init__(self):
+        self.http = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        self.owner = 'guest'
+
+    def api(self, path, body=None, code=200, token=True):
+        headers = {"Content-Type": "application/json", "User-Agent": "LibraryTest"}
+        if token:
+            headers["X-Shelf"] = "login" if path == "login" else self.owner
+        request = urllib.request.Request(url + (path if path.startswith('/') else '/api/shelf/' + path),
+                                         json.dumps(body).encode() if body is not None else None, headers)
+        try:
+            with self.http.open(request, timeout=10) as response:
+                assert response.status == code, (path, response.status)
+                data = response.read()
+                return json.loads(data) if 'json' in response.headers['Content-Type'].__str__() else data
+        except urllib.error.HTTPError as ex:
+            assert ex.code == code, (path, code, ex.code, ex.read()[:300])
+
+    def login(self, name, register=True):
+        self.api("login", {"name": name, "password": "test-only-long-password", "register": register}, 204)
+        self.owner = self.api("profile")["id"]
+
+
+def archive(number, titles):
+    with ZipFile(root / f"{number}.zip", "w") as z:
+        for i, title in enumerate(titles, number * 10):
+            z.writestr(f"{i}.fb2", f"""<FictionBook xmlns="urn:fb2" xmlns:x="urn:x"><description><title-info>
+<author><first-name>Test</first-name><last-name>Writer</last-name></author><genre>sf</genre>
+<book-title>{title}</book-title><lang>ru</lang><sequence name="Cycle" number="{i}"/>
+<annotation><p>Зелёный космос</p></annotation><translator><last-name>Петров</last-name></translator>
+<coverpage><image x:href="#a"/></coverpage></title-info><publish-info><publisher>Мир</publisher>
+<year>1969</year><isbn>123</isbn></publish-info></description><body/><binary id="a">/9j/AAAA</binary></FictionBook>""")
+
+
+def check():
+    a, b = Client(), Client()
+    wait_for(lambda: a.api("profile")["index"]["checked"] == 4, attempts=140)
+    result = a.api("search?order=-title&lang=ru")
+    assert result["total"] == 3 and result["books"][0]["title"] == "Zero", result
+    assert a.api("search?unique=1&lang=ru")["total"] == 2
+    uid = result["books"][-1]["uid"]
+    assert a.api("search?work=" + uid)["total"] == 2
+    assert a.api("search?notGenre=sf")["total"] == 0
+    assert a.api("search?notLang=ru")["total"] == 1
+    assert a.api("search?q=zero&order=added")["total"] == 1
+    query = urllib.parse.urlencode(dict(annotation="зеленый", translator="пЕТРов", publisher="мир"))
+    assert a.api("search?" + query)["total"] == 3
+    assert a.api("search?" + query + "&q=zero&order=genres&genre=sf")["total"] == 1
+    assert a.api("search?order=genres&size=1&page=2")["page"] == 2
+    assert a.api("info/" + uid)["isbn"] == "123"
+    assert a.api("cover/" + uid).startswith(b'\xff\xd8')
+    assert a.api("search?days=30")["total"] == 0
+    print("PASS sort, editions, exclusions, header fields, covers and initial baseline")
+    a.api("login", dict(name="user", password="1234567890", register=True), 400, False)
+    a.login("user")
+    b.login("other")
+    mark = dict(uid=uid, favorite=True, stars=5, status="read", shelves=["Test"])
+    a.api("mark", mark, 409, False)
+    a.api("mark", mark, 204)
+    a.api("follow", dict(name="Test Writer", remove=False), 204)
+    a.api("preset", dict(name="Saved", query="lang=ru", remove=False), 204)
+    assert a.api("search?shelf=feed")["total"] == 0
+    for shelf in ["list:Test", "favorites", "rated", "read"]:
+        assert a.api("search?shelf=" + shelf)["total"] == 1
+        assert b.api("search?shelf=" + shelf)["total"] == 0
+    assert not any(b.api("profile")[k] for k in ["marks", "follows", "presets"])
+    a.api("logout", {}, 204)
+    a.api("mark", mark, 401)
+    a.login("USER", False)
+    assert a.api("profile")["marks"][0]["stars"] == 5
+    print("PASS login, logout, CSRF header, personal filters and account isolation")
+    a.api("/download/" + uid)
+    wait_for(lambda: a.api("search?shelf=history")["total"] == 1)
+    for payload, n in [(dict(uids=[uid]), 1), (dict(uids=[], series="Cycle"), 3)]:
+        with ZipFile(io.BytesIO(a.api("bundle", payload))) as z:
+            assert len(z.namelist()) == n and z.namelist()[0].startswith("001 - ") and z.testzip() is None
+    wait_for(lambda: a.api("search?shelf=history")["total"] == 3)
+    archive(3, ["Fresh"])
+    wait_for(lambda: a.api("search?shelf=feed")["total"] == 1)
+    assert a.api("search?days=7")["total"] == 1
+    assert b.api("search?shelf=feed")["total"] == 0
+    (root / "3.zip").unlink()
+    wait_for(lambda: a.api("search?shelf=feed")["total"] == 0)
+    print("PASS ZIP, series, history, new arrival, author feed, removal")
+    return a
+
+
+with TemporaryDirectory() as folder, container("-p", "127.0.0.1::8080", "-e", "MEILI_NO_ANALYTICS=true",
+                                               "getmeili/meilisearch:v1.24") as engine:
+    root = Path(folder)
+    root.chmod(0o755)
+    helpers.write_inpx(root / "library.inpx", ["Original"])
+    with ZipFile(root / "1.zip", "w") as z:
+        z.writestr("1.fb2", "fixture")
+    archive(2, ["Book", "Book", "Zero"])
+    url = "http://" + helpers.docker("port", engine, "8080/tcp")
+    args = ["--network", "container:" + engine, "-v", folder + ":/library",
+            "-e", "Library__InpxPath=/library/library.inpx", "-e", "Library__ArchiveDirectory=/library",
+            "-e", "Library__ShelfPath=/library/data", "-e", "Library__LocalScanSeconds=1",
+            "-e", "Library__RemoveMissingArchives=true", "-e", "Meili__Url=http://127.0.0.1:7700", sys.argv[1]]
+    with container(*args) as app:
+        try:
+            client = check()
+        except Exception:
+            print(helpers.docker("logs", "--tail", "45", app))
+            raise
+    with container(*args):
+        wait_for(lambda: client.api("profile")["index"]["ready"])
+        assert client.api("search?shelf=favorites")["total"] == 1
+        assert client.api("search?days=7")["total"] == 0
+    print("PASS persistence after container replacement")

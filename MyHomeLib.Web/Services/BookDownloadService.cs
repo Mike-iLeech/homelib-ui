@@ -26,15 +26,8 @@ public class BookDownloadService(
 
         if (!string.IsNullOrWhiteSpace(_config.ArchiveDirectory))
         {
-            if (!book.Archive.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
-                || book.Archive.IndexOfAny(['/', '\\', ':', '\0']) >= 0
-                || entryName.IndexOfAny(['/', '\\', ':', '\0']) >= 0)
-                throw new FileNotFoundException("Invalid library entry.");
-
             using var slot = await throttle.EnterAsync(ct);
-            var path = Path.Combine(_config.ArchiveDirectory, book.Archive);
-            if (new FileInfo(path).LinkTarget is not null)
-                throw new FileNotFoundException("Invalid library archive.");
+            var path = BookDetails.ArchivePath(_config.ArchiveDirectory, book.Archive, entryName);
 
             await using var archive = await ZipFile.OpenReadAsync(path, ct);
             var entry = archive.GetEntry(entryName) ?? throw new FileNotFoundException("Book not found in archive.");

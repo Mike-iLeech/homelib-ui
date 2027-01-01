@@ -1,4 +1,7 @@
 using System.IO.Compression;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
+using System.Threading.RateLimiting;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Unicode;
@@ -28,10 +31,29 @@ if (indexOnly && LibraryCli.WantsForce(args))
 
 builder.Services.AddControllersWithViews();
 
+var shelf = builder.Configuration["Library:ShelfPath"];
+if (!indexOnly && !string.IsNullOrWhiteSpace(shelf))
+{
+    var keys = Directory.CreateDirectory(Path.Combine(shelf, "keys"));
+    builder.Services.AddDataProtection().PersistKeysToFileSystem(keys);
+    builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
+    {
+        options.Cookie.Name = "homelib.session";
+        options.Cookie.SameSite = SameSiteMode.Strict;
+        options.Cookie.HttpOnly = true;
+        options.ExpireTimeSpan = TimeSpan.FromDays(30);
+    });
+    builder.Services.AddRateLimiter(options => options.AddPolicy("login", ctx =>
+        RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "-", _ =>
+            new FixedWindowRateLimiterOptions { PermitLimit = 12, Window = TimeSpan.FromMinutes(1) })));
+    builder.Services.AddSingleton(new ShelfStore(shelf));
+    builder.Services.AddSingleton<BookDetails>();
+    builder.Services.AddHostedService<ShelfIndex>();
+}
+
 // Compress the text responses. This is what lets the views be written for humans rather
 // than squeezed for bytes: indentation and comments cost almost nothing once gzipped, and
 // the reader spends less time on the wire than it would parsing a hand-minified page.
-// Nothing here is secret or authenticated, so the usual BREACH concern does not apply.
 builder.Services.AddResponseCompression(options =>
 {
     options.EnableForHttps = true;
@@ -112,7 +134,18 @@ if (indexOnly)
 if (!app.Environment.IsDevelopment())
     app.UseExceptionHandler("/error");
 
-app.UseResponseCompression();
+if (string.IsNullOrWhiteSpace(shelf))
+    app.Use(async (ctx, next) =>
+    {
+        if (ctx.Request.Path.StartsWithSegments("/api/shelf")) ctx.Response.StatusCode = 404;
+        else await next();
+    });
+else
+{
+    app.UseAuthentication();
+    app.UseAuthorization();
+}
+app.UseWhen(ctx => !ctx.Request.Path.StartsWithSegments("/api/shelf"), branch => branch.UseResponseCompression());
 
 app.UseCors();
 

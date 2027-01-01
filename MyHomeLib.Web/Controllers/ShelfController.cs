@@ -1,0 +1,132 @@
+using System.Security.Claims;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using MyHomeLib.Web.Services;
+using MyHomeLib.Web.Services.Search;
+
+namespace MyHomeLib.Web.Controllers;
+
+[ApiController, Route("api/shelf"), ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+public partial class ShelfController(ShelfStore store, LibrarySearchService search, BookDetails details) : ControllerBase
+{
+    private string? Owner => User.FindFirstValue(ClaimTypes.NameIdentifier);
+    // This route deliberately has no cross-origin policy. Require a non-simple request
+    // and reject stale tabs after another account has signed in on this device.
+    private bool Current => Owner != null && Request.Headers["X-Shelf"] == Owner;
+    private static bool ValidName(string? name) => !string.IsNullOrWhiteSpace(name)
+        && name.Length <= 200 && !name.Any(char.IsControl);
+
+    [HttpGet("profile")]
+    public IActionResult Profile()
+    {
+        var index = new { store.Ready, store.Total, store.Checked, store.Skipped };
+        if (Owner == null) return Ok(new { index });
+        using var db = store.Open();
+        using var user = db.Sql("SELECT name FROM users WHERE id=@p0", Owner);
+        if (user.ExecuteScalar() is not string name) return Ok(new { index });
+        using var marks = db.Sql("""
+            SELECT uid,favorite,status,stars,shelves,downloaded FROM marks WHERE owner=@p0 ORDER BY downloaded DESC
+            """, Owner);
+        using var follows = db.Sql("SELECT author FROM follows WHERE owner=@p0 ORDER BY author", Owner);
+        using var presets = db.Sql("SELECT name,query FROM presets WHERE owner=@p0 ORDER BY name", Owner);
+        return Ok(new
+        {
+            index, name, id = Owner,
+            marks = marks.Rows(r => new
+            {
+                uid = r.GetString(0), favorite = r.GetBoolean(1), status = r.GetString(2),
+                stars = r.GetInt32(3), shelves = JsonSerializer.Deserialize<string[]>(r.GetString(4)),
+                downloaded = r.GetInt64(5)
+            }),
+            follows = follows.Rows(r => r.GetString(0)),
+            presets = presets.Rows(r => new { name = r.GetString(0), query = r.GetString(1) })
+        });
+    }
+
+    public record Login(string Name, string Password, bool Register);
+
+    [HttpPost("login"), EnableRateLimiting("login"), RequestSizeLimit(4096)]
+    public async Task<IActionResult> SignInUser(Login body)
+    {
+        if (Request.Headers["X-Shelf"] != "login") return BadRequest();
+        var name = body.Name.Trim();
+        if (!Regex.IsMatch(name, @"\A[\p{L}\p{Nd}_.-]{3,32}\z") || body.Password.Length is < 10 or > 128)
+            return BadRequest();
+        var login = name.ToUpperInvariant();
+        using var db = store.Open();
+        var hasher = new PasswordHasher<string>();
+        string id;
+        if (body.Register)
+        {
+            id = Guid.NewGuid().ToString("N");
+            using var insert = db.Sql("INSERT OR IGNORE INTO users VALUES(@p0,@p1,@p2,@p3)",
+                id, login, name, hasher.HashPassword(id, body.Password));
+            if (insert.ExecuteNonQuery() != 1) return Conflict();
+        }
+        else
+        {
+            using var select = db.Sql("SELECT id,password FROM users WHERE login=@p0", login);
+            var row = select.Rows(r => (Id: r.GetString(0), Hash: r.GetString(1))).SingleOrDefault();
+            if (row.Id == null || hasher.VerifyHashedPassword(row.Id, row.Hash, body.Password)
+                == PasswordVerificationResult.Failed) return Unauthorized();
+            id = row.Id;
+        }
+        const string scheme = CookieAuthenticationDefaults.AuthenticationScheme;
+        await HttpContext.SignInAsync(scheme, new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim(ClaimTypes.NameIdentifier, id)], scheme)), new AuthenticationProperties { IsPersistent = true });
+        return NoContent();
+    }
+
+    [HttpPost("logout"), Authorize]
+    public async Task<IActionResult> Logout()
+    {
+        if (!Current) return Conflict();
+        await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        return NoContent();
+    }
+
+    public record Mark(string Uid, bool Favorite, string Status, int Stars, string[] Shelves);
+
+    [HttpPost("mark"), Authorize, RequestSizeLimit(16000)]
+    public async Task<IActionResult> SaveMark(Mark mark, CancellationToken ct)
+    {
+        if (!Current) return Conflict();
+        if (!Regex.IsMatch(mark.Uid, "^[a-f0-9]{16}$") || mark.Stars is < 0 or > 5
+            || mark.Status is not ("" or "want" or "reading" or "read" or "dropped")
+            || mark.Shelves.Length > 30 || mark.Shelves.Any(s => !ValidName(s))) return BadRequest();
+        if (await search.GetBookAsync(mark.Uid, ct) == null) return NotFound();
+        using var db = store.Open();
+        using var update = db.Sql("""
+            INSERT INTO marks(owner,uid,favorite,status,stars,shelves) VALUES(@p0,@p1,@p2,@p3,@p4,@p5)
+            ON CONFLICT(owner,uid) DO UPDATE SET favorite=excluded.favorite,status=excluded.status,
+                stars=excluded.stars,shelves=excluded.shelves
+            """, Owner, mark.Uid, mark.Favorite, mark.Status, mark.Stars,
+            JsonSerializer.Serialize(mark.Shelves.Select(s => s.Trim()).Distinct()));
+        update.ExecuteNonQuery();
+        return NoContent();
+    }
+
+    public record Preference(string Name, string? Query, bool Remove);
+
+    [HttpPost("follow"), HttpPost("preset"), Authorize, RequestSizeLimit(16000)]
+    public IActionResult PreferenceChange(Preference body)
+    {
+        if (!Current) return Conflict();
+        if (!ValidName(body.Name) || body.Query?.Length > 6000) return BadRequest();
+        using var db = store.Open();
+        var follow = Request.Path.Value!.TrimEnd('/').EndsWith("/follow", StringComparison.OrdinalIgnoreCase);
+        using var cmd = follow
+            ? db.Sql(body.Remove ? "DELETE FROM follows WHERE owner=@p0 AND author=@p1"
+                : "INSERT OR IGNORE INTO follows VALUES(@p0,@p1,@p2)", Owner, body.Name, ShelfStore.Now)
+            : db.Sql(body.Remove ? "DELETE FROM presets WHERE owner=@p0 AND name=@p1"
+                : "INSERT OR REPLACE INTO presets VALUES(@p0,@p1,@p2)", Owner, body.Name.Trim(), body.Query ?? "");
+        cmd.ExecuteNonQuery();
+        return NoContent();
+    }
+}

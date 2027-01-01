@@ -14,6 +14,9 @@ import { useLocalStorage } from "@vueuse/core"
 import { nextTick, onMounted, ref, watch } from "vue"
 
 import SearchBar from "../components/molecules/SearchBar.vue"
+import BookCard from "../components/organisms/BookCard.vue"
+import ShelfTools from "../components/organisms/ShelfTools.vue"
+import { useShelf } from "../composables/useShelf"
 import BooksTable from "../components/organisms/BooksTable.vue"
 import GenreSidebar from "../components/organisms/GenreSidebar.vue"
 import LibraryControls from "../components/organisms/LibraryControls.vue"
@@ -23,6 +26,11 @@ import { useI18nState } from "../services/i18n"
 
 const state = useLibrary()
 const server = "browse" in state ? state : null
+const shelf = server ? useShelf(server) : undefined
+async function download(book: Parameters<typeof state.downloadBook>[0]) {
+    await state.downloadBook(book)
+    if (shelf?.profile?.id) await shelf.refresh()
+}
 const { t } = useI18nState()
 const results = ref<HTMLElement>()
 
@@ -63,7 +71,6 @@ const {
     currentPage,
     totalPages,
     visibleRange,
-    downloadBook,
     nextPage,
     previousPage,
     formatBookGenres,
@@ -86,9 +93,10 @@ watch(
     { immediate: true },
 )
 
-onMounted(() => {
+onMounted(async () => {
     selectedTheme.value = selectedTheme.value === "dark" ? "dark" : "light"
     applyTheme(selectedTheme.value)
+    if (shelf) await shelf.refresh()
     bootstrap()
 })
 </script>
@@ -165,6 +173,7 @@ onMounted(() => {
                         v-for="filter in server.activeFilters.value"
                         :key="filter.field + filter.value"
                         class="btn btn-sm border-primary/30 bg-primary/10 hover:bg-primary/20 text-base-content h-auto max-w-full py-1 text-left whitespace-normal"
+                        :class="{ '!border-error !bg-error/10': filter.exclude }"
                         data-test="active-filter"
                         :title="t('search.removeFilter')"
                         type="button"
@@ -172,7 +181,7 @@ onMounted(() => {
                     >
                         <span class="min-w-0 wrap-anywhere">
                             <span class="sr-only">{{ t("search.removeFilter") }} </span>
-                            {{ t("search." + filter.field) }} ·
+                            {{ filter.exclude ? "− " : "" }}{{ t("search." + filter.field) }} ·
                             {{ filter.field === "genre" ? server.genreLabel(filter.value) : filter.value }}
                         </span>
                         <span aria-hidden="true">×</span>
@@ -187,6 +196,19 @@ onMounted(() => {
                     {{ error }}
                 </p>
 
+                <ShelfTools
+                    v-if="server && shelf?.profile"
+                    :catalog="server"
+                    :shelf="shelf"
+                />
+                <BookCard
+                    v-if="server && shelf?.card"
+                    :key="shelf.card.uid"
+                    :book="shelf.card"
+                    :catalog="server"
+                    :shelf="shelf"
+                    @download="download"
+                />
                 <BooksTable
                     :aria-busy="isLoading"
                     :books="filteredBooks"
@@ -197,11 +219,13 @@ onMounted(() => {
                     :formatGenres="formatBookGenres"
                     :genreLabel="server?.genreLabel"
                     :inert="isLoading"
+                    :order="server?.extra.value.order"
+                    :shelf="shelf?.profile ? shelf : undefined"
                     :totalPages="totalPages"
                     :totalResults="totalFilteredBooks"
                     :visibleRange="visibleRange"
                     @browse="browse"
-                    @download="downloadBook"
+                    @download="download"
                     @nextPage="nextPage"
                     @previousPage="previousPage"
                 />

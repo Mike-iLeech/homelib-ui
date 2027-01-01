@@ -1,10 +1,14 @@
 <script setup lang="ts">
 import type { BookFilter } from "../../composables/useServerLibrary"
+import { type Shelf, tr, statuses } from "../../composables/useShelf"
+import BookCover from "../molecules/BookCover.vue"
 import { IS_STANDALONE } from "../../services/endpointStore"
 import { useI18nState } from "../../services/i18n"
 import TablePagination from "../molecules/TablePagination.vue"
 
-defineProps<{
+const props = defineProps<{
+    shelf?: Shelf
+    order?: string
     books: any[]
     downloadingById: Record<string, boolean>
     currentPage: number
@@ -21,22 +25,63 @@ const emit = defineEmits<{
     (e: "browse", filter: BookFilter, additive: boolean): void
 }>()
 const { t } = useI18nState()
+const columns = ["title", "authors", "series", "genres", "lang", "date"]
+const keyOf = (key: string) => (key === "date" ? "added" : key)
+function selectOne(uid: string, checked: boolean) {
+    const shelf = props.shelf
+    if (shelf) shelf.select(checked ? [...shelf.selected, uid] : shelf.selected.filter((id) => id !== uid))
+}
+function selectPage(checked: boolean) {
+    const shelf = props.shelf
+    if (!shelf) return
+    const ids = props.books.map((b) => b.uid)
+    shelf.select(
+        checked
+            ? [...new Set([...shelf.selected, ...ids])].slice(0, 300)
+            : shelf.selected.filter((id) => !ids.includes(id)),
+    )
+}
+function summary(uid: string) {
+    const mark = props.shelf?.marks.get(uid)
+    if (!mark) return ""
+    return [
+        mark.favorite ? "♥" : "",
+        statuses()[mark.status as keyof ReturnType<typeof statuses>],
+        "★".repeat(mark.stars),
+        ...mark.shelves,
+    ]
+        .filter(Boolean)
+        .join(" · ")
+}
 
 function facet(field: BookFilter["field"], value: string) {
     return {
         href: "?" + new URLSearchParams({ [field]: value }),
         title: t("search.addFilter"),
         onClick(event: MouseEvent) {
-            if (event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey) return
+            if (
+                event.button !== 0 ||
+                event.ctrlKey ||
+                event.metaKey ||
+                (event.altKey && !props.shelf?.profile?.index.ready)
+            )
+                return
             event.preventDefault()
-            emit("browse", { field, value }, event.shiftKey)
+            emit(
+                "browse",
+                event.altKey ? { field, value, exclude: true } : { field, value },
+                event.shiftKey || event.altKey,
+            )
         },
     }
 }
 </script>
 
 <template>
-    <section data-test="books-table-root">
+    <section
+        :class="{ covers: shelf?.grid }"
+        data-test="books-table-root"
+    >
         <div
             class="overflow-x-auto"
             data-catalog-table
@@ -51,12 +96,43 @@ function facet(field: BookFilter["field"], value: string) {
                         class="bg-base-300/70 text-base-content"
                         data-test="books-table-header-row"
                     >
-                        <th data-test="books-table-col-title">{{ t("table.title") }}</th>
-                        <th data-test="books-table-col-authors">{{ t("table.authors") }}</th>
-                        <th data-test="books-table-col-series">{{ t("table.series") }}</th>
-                        <th data-test="books-table-col-genres">{{ t("table.genres") }}</th>
-                        <th data-test="books-table-col-lang">{{ t("table.lang") }}</th>
-                        <th data-test="books-table-col-date">{{ t("table.date") }}</th>
+                        <th
+                            v-if="shelf"
+                            class="pr-0"
+                        >
+                            <input
+                                :aria-label="tr('Выбрать страницу', 'Select page')"
+                                :checked="!!books.length && books.every((b) => shelf?.selected.includes(b.uid))"
+                                class="checkbox checkbox-sm"
+                                type="checkbox"
+                                @change="selectPage(($event.target as HTMLInputElement).checked)"
+                            />
+                        </th>
+                        <th
+                            v-for="key in columns"
+                            :key="key"
+                            :aria-sort="
+                                order === keyOf(key)
+                                    ? 'ascending'
+                                    : order === '-' + keyOf(key)
+                                      ? 'descending'
+                                      : undefined
+                            "
+                            :data-test="'books-table-col-' + key"
+                        >
+                            <button
+                                v-if="shelf?.profile?.index.ready"
+                                class="cursor-pointer whitespace-nowrap hover:underline"
+                                type="button"
+                                @click="shelf.sortBy(keyOf(key))"
+                            >
+                                {{ t("table." + key) }}
+                                <span :class="{ 'opacity-40': order?.replace('-', '') !== keyOf(key) }">{{
+                                    order === keyOf(key) ? "↑" : order === "-" + keyOf(key) ? "↓" : "↕"
+                                }}</span>
+                            </button>
+                            <template v-else>{{ t("table." + key) }}</template>
+                        </th>
                         <th data-test="books-table-col-action">{{ t("table.action") }}</th>
                     </tr>
                 </thead>
@@ -69,10 +145,42 @@ function facet(field: BookFilter["field"], value: string) {
                         data-test="books-table-row"
                     >
                         <td
+                            v-if="shelf"
+                            class="pr-0"
+                        >
+                            <input
+                                :aria-label="book.title"
+                                :checked="shelf.selected.includes(book.uid)"
+                                class="checkbox checkbox-sm"
+                                :disabled="shelf.selected.length >= 300 && !shelf.selected.includes(book.uid)"
+                                type="checkbox"
+                                :value="book.uid"
+                                @change="selectOne(book.uid, ($event.target as HTMLInputElement).checked)"
+                            />
+                        </td>
+                        <td
                             class="min-w-40"
                             data-test="books-table-book-title"
                         >
-                            {{ book.title }}
+                            <button
+                                v-if="shelf"
+                                class="cursor-pointer text-left font-semibold wrap-anywhere hover:underline"
+                                @click="shelf.showCard(book)"
+                            >
+                                <BookCover
+                                    v-if="shelf.grid"
+                                    class="mb-2 w-full"
+                                    :uid="book.uid"
+                                />
+                                {{ book.title }}
+                            </button>
+                            <template v-else>{{ book.title }}</template>
+                            <p
+                                v-if="summary(book.uid)"
+                                class="text-primary text-xs wrap-anywhere"
+                            >
+                                {{ summary(book.uid) }}
+                            </p>
                         </td>
                         <td
                             class="w-1/4 min-w-52"
@@ -158,7 +266,7 @@ function facet(field: BookFilter["field"], value: string) {
                     <tr v-if="!books.length">
                         <td
                             class="text-base-content/70 p-3 text-center"
-                            colspan="7"
+                            :colspan="shelf ? 8 : 7"
                             data-test="books-table-empty"
                         >
                             {{ t("table.noBooks") }}
@@ -180,6 +288,51 @@ function facet(field: BookFilter["field"], value: string) {
 </template>
 
 <style scoped>
+.covers table {
+    display: block;
+}
+.covers thead {
+    display: none;
+}
+.covers tbody {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 195px), 1fr));
+    gap: 1rem;
+}
+.covers tr {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--color-base-300);
+    border-radius: 1rem;
+    padding: 0.75rem;
+    min-width: 0;
+    background: var(--color-base-100);
+}
+.covers td {
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+    width: 100%;
+    padding: 0.2rem;
+    font-size: 0.82rem;
+    overflow-wrap: anywhere;
+}
+.covers td:first-child:not([colspan]) {
+    position: absolute;
+    top: 1.5rem;
+    left: 1.5rem;
+    width: auto;
+    border-radius: 0.35rem;
+    background: var(--color-base-100);
+}
+.covers td:nth-child(2) button {
+    width: 100%;
+    font-size: 0.95rem;
+}
+.covers td:last-child {
+    margin-top: auto;
+}
 .facet {
     display: inline;
     cursor: pointer;

@@ -117,15 +117,20 @@ export const apiClient = {
         return response.json()
     },
 
-    async search(params: URLSearchParams, signal: AbortSignal) {
-        const response = await fetch(`${getApiBase()}/api/search?${params}`, { signal })
+    async search(params: URLSearchParams, signal: AbortSignal, extended = false, owner = "") {
+        const response = await fetch(`${getApiBase()}/api/${extended ? "shelf/" : ""}search?${params}`, {
+            signal,
+            headers: owner ? { "X-Shelf": owner } : {},
+        })
         if (!response.ok) throw new Error(`Search failed with ${response.status}`)
         return response.json()
     },
 
     async downloadBook(payload: Record<string, unknown>) {
         const response = payload.uid
-            ? await fetch(`${getApiBase()}/download/${encodeURIComponent(String(payload.uid))}`)
+            ? await fetch(`${getApiBase()}/download/${encodeURIComponent(String(payload.uid))}`, {
+                  headers: payload.owner ? { "X-Shelf": String(payload.owner) } : {},
+              })
             : await fetch(`${getApiBase()}/api/library/download`, {
                   method: "POST",
                   credentials: "same-origin",

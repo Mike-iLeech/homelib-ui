@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
 import { effectScope, nextTick } from "vue"
 
+import { parseView } from "../catalogHistory"
 import { useServerLibrary } from "../useServerLibrary"
 
 const page = {
@@ -278,6 +279,38 @@ it("adds exact filters and genres without losing the query or years, then remove
     expect(state.activeFilters.value).toEqual([filters[0]])
     expect(state.searchTerm.value).toBe("")
     expect(state.selectedYearFrom.value).toBeNull()
+})
+
+it("round-trips an ordered multi-filter link including exclusions and Unicode", async () => {
+    request
+        .mockResolvedValueOnce(Response.json({ ready: true }))
+        .mockImplementation(() => Promise.resolve(Response.json(page)))
+    await state.bootstrap()
+    state.searchTerm.value = "Космос & Ёж"
+    state.browse({ field: "author", value: "И. Петров" }, true)
+    state.browse({ field: "genre", value: "sf" }, true)
+    state.browse({ field: "genre", value: "romance", exclude: true }, true)
+    state.update({ order: "-added", publisher: "Мир" })
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(220)
+    expect(parseView(state.query())).toMatchObject({
+        term: "Космос & Ёж",
+        genres: ["sf"],
+        extra: { order: "-added", publisher: "Мир" },
+        exact: [
+            { field: "author", value: "И. Петров" },
+            { field: "genre", value: "romance", exclude: true },
+        ],
+    })
+    const url = new URL(request.mock.calls.at(-1)![0], "http://localhost")
+    expect(url.pathname).toBe("/api/shelf/search")
+    expect(url.searchParams.get("notGenre")).toBe("romance")
+    state.toggleGenreFilter("romance")
+    expect(state.activeFilters.value.filter((f) => f.value === "romance")).toEqual([
+        { field: "genre", value: "romance" },
+    ])
+    state.resetAll()
+    expect(state.extra.value).toEqual({})
 })
 
 it("replaces a clicked language when a language is typed explicitly", async () => {

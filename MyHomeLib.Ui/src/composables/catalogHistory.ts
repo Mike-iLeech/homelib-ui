@@ -5,6 +5,7 @@ import type { BookFilter } from "./useServerLibrary"
 export type CatalogView = {
     page: number
     term: string
+    extra?: Record<string, string>
     // Older history entries hold a single filter or null.
     exact: BookFilter[] | BookFilter | null
     genres: string[]
@@ -27,13 +28,46 @@ type Entry = {
     scroll?: ReturnType<typeof position>
 }
 
-function linkedView(initial: CatalogView): CatalogView | undefined {
-    const params = new URLSearchParams(window.location.search)
+const keys = ["order", "unique", "annotation", "publisher", "translator", "days", "work", "shelf"] as const
+export const filterKey = (f: BookFilter) => (f.exclude ? "not" + f.field[0]!.toUpperCase() + f.field.slice(1) : f.field)
+
+export function queryOf(v: CatalogView) {
+    const params = new URLSearchParams()
+    if (v.term) params.set("q", v.term)
+    for (const f of Array.isArray(v.exact) ? v.exact : v.exact ? [v.exact] : []) params.append(filterKey(f), f.value)
+    for (const g of v.genres) params.append("genre", g)
+    if (v.from) params.set("yearFrom", String(v.from))
+    if (v.to) params.set("yearTo", String(v.to))
+    if (v.page > 1) params.set("page", String(v.page))
+    for (const k of keys) if (v.extra?.[k]) params.set(k, v.extra[k]!)
+    return params.toString()
+}
+
+export function parseView(query: string): CatalogView {
+    const params = new URLSearchParams(query)
+    const exact: BookFilter[] = []
     for (const field of ["author", "series", "genre", "lang"] as const) {
-        const value = params.get(field)
-        if (!value?.trim()) continue
-        return field === "genre" ? { ...initial, genres: [value] } : { ...initial, exact: [{ field, value }] }
+        if (field !== "genre") for (const value of params.getAll(field).filter(Boolean)) exact.push({ field, value })
+        for (const value of params.getAll(filterKey({ field, exclude: true, value: "" })).filter(Boolean))
+            exact.push({ field, value, exclude: true })
     }
+    const extra: Record<string, string> = {}
+    for (const k of keys) if (params.get(k)) extra[k] = params.get(k)!
+    const num = (key: string) => Number.parseInt(params.get(key) ?? "") || null
+    return {
+        term: params.get("q") ?? "",
+        page: Math.max(1, num("page") ?? 1),
+        from: num("yearFrom"),
+        to: num("yearTo"),
+        exact,
+        genres: params.getAll("genre").filter(Boolean),
+        extra,
+    }
+}
+
+function pathOf(view: CatalogView) {
+    const q = queryOf(view)
+    return (window.location.pathname || "/") + (q ? "?" + q : "")
 }
 
 export function useCatalogHistory(initial: CatalogView, restore: (view: CatalogView) => void) {
@@ -41,7 +75,7 @@ export function useCatalogHistory(initial: CatalogView, restore: (view: CatalogV
     const previous = history.scrollRestoration
     history.scrollRestoration = "manual"
     const saved: Entry | undefined = history.state?.catalog
-    const linked = linkedView(initial)
+    const linked = window.location.search ? parseView(window.location.search) : undefined
     let current: Entry = saved ?? { step: 0, view: linked ?? initial }
     let pending = !!saved
     // At popstate the browser already points at the destination, so keep the outgoing
@@ -49,7 +83,7 @@ export function useCatalogHistory(initial: CatalogView, restore: (view: CatalogV
     const positions = new Map<number, ReturnType<typeof position>>()
 
     function replace() {
-        history.replaceState({ ...history.state, catalog: current }, "")
+        history.replaceState({ ...history.state, catalog: current }, "", pathOf(current.view))
     }
 
     function remember() {
@@ -69,9 +103,7 @@ export function useCatalogHistory(initial: CatalogView, restore: (view: CatalogV
         pending = false
         current = { step: current.step + 1, view }
         positions.delete(current.step)
-        // Keep the link on its original entry only. Back restores it along with the view.
-        const path = linkedView(initial) ? window.location.pathname : undefined
-        history.pushState({ ...history.state, catalog: current }, "", path)
+        history.pushState({ ...history.state, catalog: current }, "", pathOf(view))
     }
 
     function onPop(event: PopStateEvent) {

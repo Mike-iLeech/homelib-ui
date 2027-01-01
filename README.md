@@ -179,6 +179,40 @@ Library__InpxPath="D:\books\flibusta_fb2_local.inpx"
 индекс. Нужен запас дискового пространства под вторую копию. При потере известных ZIP
 переключение откладывается. Совместимый старый индекс продолжает обслуживать поиск.
 
+### Личные полки и дополнительные фильтры
+
+Для локальной библиотеки с опросом ZIP и `RemoveMissingArchives=true` подключите отдельную
+записываемую папку. Пример настроек сервиса приложения в Docker Compose
+
+```yaml
+environment:
+  Library__ShelfPath: /data
+volumes:
+  - ./shelf:/data
+```
+
+Сохраните существующие параметры и подключение архивов только для чтения. Ограничьте доступ
+к папке `shelf`. В ней находятся SQLite с учётными записями, отметками и дополнительным каталогом,
+а также ключи сеансов. Резервируйте их вместе при остановленном приложении либо используйте
+согласованную копию SQLite. Обычная переиндексация Meilisearch не удаляет личные данные.
+
+Регистрация открыта посетителям приложения. Гостям доступны поиск и скачивание.
+Используйте HTTPS для передачи паролей. Каждая учётная запись имеет собственные оценки,
+подборки, статусы, историю скачиваний через основной интерфейс и сохранённые запросы.
+В карточке по клику на название можно подписаться на автора. Лента «Подписки» показывает
+новые поступления после подписки внутри приложения. Первичная загрузка исключена из новинок.
+Столбец даты сохраняет значение INPX или ZIP.
+
+Заголовки таблицы сортируют всю выдачу. Shift добавляет условие, Alt исключает его.
+Адрес сохраняет параметры выдачи. «Скрыть дубли» группирует по названию, авторам и языку.
+Через карточку доступны остальные издания. Пакеты ZIP ограничены 300 книгами и 512 МиБ
+до сжатия. Для длинных серий доступны следующие части. При превышении размера уменьшите выборку.
+
+Фоновый обработчик сохраняет прогресс по книгам и читает только заголовки FB2. Поля
+аннотации, переводчика и издательства доступны для поиска по мере обработки. Покрытие
+показано в «Ещё фильтры». Обложки загружаются по запросу и кешируются в памяти.
+Проверка с синтетическими архивами и отдельными контейнерами — `python3 tests/shelf.py IMAGE`.
+
 ### Индексация из командной строки
 
 Индекс можно построить без запуска веб-сервера — удобно для cron или шага деплоя:
@@ -533,6 +567,17 @@ For development you can point at a local INPX file and skip TorrServe entirely:
 ```bash
 Library__InpxPath="D:\books\flibusta_fb2_local.inpx"
 ```
+
+### Personal shelves
+
+For a monitored local ZIP library with removal checks, mount a separate persistent writable
+directory at `/data` and set `Library__ShelfPath=/data`. Keep the library read-only. Back up
+the SQLite database and session keys together. Registration is open to visitors, and guests
+can still browse and download. Use HTTPS for credentials. The first import establishes a baseline.
+Following an author adds future arrivals to an in-app feed. Metadata search covers the FB2
+headers processed so far. The More filters panel reports progress. Click column headers to
+sort, Shift-click to add a filter and Alt-click to exclude one. ZIP batches allow up to
+300 books and 512 MiB before compression. Run `python3 tests/shelf.py IMAGE` to test.
 
 ### Automatic local additions
 

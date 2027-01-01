@@ -37,6 +37,9 @@ public class DownloadController(
         try
         {
             await downloads.DownloadAsync(book, zipped, HttpContext, ct);
+            if (User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value is { } owner
+                && Request.Headers["X-Shelf"] == owner)
+                HttpContext.RequestServices.GetService<ShelfStore>()?.Record(owner, [book]);
             return new EmptyResult();
         }
         catch (TaskCanceledException) when (ct.IsCancellationRequested)
