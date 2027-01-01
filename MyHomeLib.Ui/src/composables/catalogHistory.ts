@@ -18,6 +18,7 @@ function position() {
         x: window.scrollX,
         y: window.scrollY,
         table: document.querySelector("[data-catalog-table]")?.scrollLeft ?? 0,
+        sidebar: document.querySelector("[data-catalog-sidebar]")?.scrollTop ?? 0,
         genres: document.querySelector("[data-catalog-genres]")?.scrollTop ?? 0,
     }
 }
@@ -67,7 +68,7 @@ export function parseView(query: string): CatalogView {
 
 function pathOf(view: CatalogView) {
     const q = queryOf(view)
-    return (window.location.pathname || "/") + (q ? "?" + q : "")
+    return (window.location.pathname || "/") + (q ? "?" + q : "?catalog=1")
 }
 
 export function useCatalogHistory(initial: CatalogView, restore: (view: CatalogView) => void) {
@@ -123,6 +124,7 @@ export function useCatalogHistory(initial: CatalogView, restore: (view: CatalogV
         if (!scroll) return
         document.querySelector("[data-catalog-table]")?.scrollTo(scroll.table, 0)
         document.querySelector("[data-catalog-genres]")?.scrollTo(0, scroll.genres)
+        document.querySelector("[data-catalog-sidebar]")?.scrollTo(0, scroll.sidebar ?? 0)
         window.scrollTo(scroll.x, scroll.y)
     }
 

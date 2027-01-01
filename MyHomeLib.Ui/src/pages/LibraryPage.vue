@@ -13,6 +13,9 @@ import { useLocalStorage } from "@vueuse/core"
 
 import { nextTick, onMounted, ref, watch } from "vue"
 
+import AccountMenu from "../components/organisms/AccountMenu.vue"
+import ShelfFilters from "../components/organisms/ShelfFilters.vue"
+import LibraryHome from "../components/organisms/LibraryHome.vue"
 import SearchBar from "../components/molecules/SearchBar.vue"
 import BookCard from "../components/organisms/BookCard.vue"
 import ShelfTools from "../components/organisms/ShelfTools.vue"
@@ -22,16 +25,15 @@ import GenreSidebar from "../components/organisms/GenreSidebar.vue"
 import LibraryControls from "../components/organisms/LibraryControls.vue"
 import LibraryLoading from "../components/organisms/LibraryLoading.vue"
 import type { BookFilter } from "../composables/useServerLibrary"
-import { useI18nState } from "../services/i18n"
 
-const state = useLibrary()
+const home = import.meta.env.VITE_STANDALONE !== "true" && !window.location.search
+const state = useLibrary(home)
 const server = "browse" in state ? state : null
 const shelf = server ? useShelf(server) : undefined
 async function download(book: Parameters<typeof state.downloadBook>[0]) {
     await state.downloadBook(book)
     if (shelf?.profile?.id) await shelf.refresh()
 }
-const { t } = useI18nState()
 const results = ref<HTMLElement>()
 
 async function browse(filter: BookFilter, additive: boolean) {
@@ -115,13 +117,14 @@ onMounted(async () => {
 
     <section
         v-else
-        class="mx-auto max-w-450 p-5"
+        class="mx-auto max-w-450 p-3 md:p-5"
         data-test="library-section"
     >
         <LibraryControls
             data-test="library-controls"
             :hasCache="hasCache"
             :hash="magnetHash"
+            :home="home"
             :lastUpdatedAt="lastUpdatedAt"
             :magnetUri="magnetUri"
             :metadata="metadata"
@@ -130,11 +133,32 @@ onMounted(async () => {
             :theme="selectedTheme"
             @reset="resetAll"
             @themeToggle="(enabled) => onThemeChange(enabled ? 'dark' : 'light')"
+        >
+            <template #account>
+                <AccountMenu
+                    v-if="server && shelf?.profile"
+                    :catalog="server"
+                    :shelf="shelf"
+                />
+            </template>
+        </LibraryControls>
+        <BookCard
+            v-if="server && shelf?.card"
+            :key="shelf.card.uid"
+            :book="shelf.card"
+            :catalog="server"
+            :shelf="shelf"
+            @download="download"
         />
 
+        <LibraryHome
+            v-if="home && server && shelf"
+            :catalog="server"
+            :shelf="shelf"
+        />
         <div
-            v-if="isReady"
-            class="grid grid-cols-1 items-start gap-6 lg:grid-cols-[420px_1fr]"
+            v-else-if="isReady"
+            class="grid grid-cols-1 items-start gap-4 lg:grid-cols-[auto_minmax(0,1fr)]"
             data-test="library-ready-layout"
         >
             <GenreSidebar
@@ -149,7 +173,13 @@ onMounted(async () => {
                 @toggle="toggleGenreFilter"
                 @yearFrom="(v) => (selectedYearFrom = v)"
                 @yearTo="(v) => (selectedYearTo = v)"
-            />
+            >
+                <ShelfFilters
+                    v-if="server && shelf"
+                    :catalog="server"
+                    :shelf="shelf"
+                />
+            </GenreSidebar>
 
             <div
                 ref="results"
@@ -165,29 +195,6 @@ onMounted(async () => {
                     @focusin="server?.beginSearch()"
                 />
 
-                <div
-                    v-if="server?.activeFilters.value.length"
-                    class="mb-3 flex flex-wrap gap-2"
-                >
-                    <button
-                        v-for="filter in server.activeFilters.value"
-                        :key="filter.field + filter.value"
-                        class="btn btn-sm border-primary/30 bg-primary/10 hover:bg-primary/20 text-base-content h-auto max-w-full py-1 text-left whitespace-normal"
-                        :class="{ '!border-error !bg-error/10': filter.exclude }"
-                        data-test="active-filter"
-                        :title="t('search.removeFilter')"
-                        type="button"
-                        @click="server.removeFilter(filter)"
-                    >
-                        <span class="min-w-0 wrap-anywhere">
-                            <span class="sr-only">{{ t("search.removeFilter") }} </span>
-                            {{ filter.exclude ? "− " : "" }}{{ t("search." + filter.field) }} ·
-                            {{ filter.field === "genre" ? server.genreLabel(filter.value) : filter.value }}
-                        </span>
-                        <span aria-hidden="true">×</span>
-                    </button>
-                </div>
-
                 <p
                     v-if="error"
                     class="alert alert-error mb-2"
@@ -200,14 +207,6 @@ onMounted(async () => {
                     v-if="server && shelf?.profile"
                     :catalog="server"
                     :shelf="shelf"
-                />
-                <BookCard
-                    v-if="server && shelf?.card"
-                    :key="shelf.card.uid"
-                    :book="shelf.card"
-                    :catalog="server"
-                    :shelf="shelf"
-                    @download="download"
                 />
                 <BooksTable
                     :aria-busy="isLoading"

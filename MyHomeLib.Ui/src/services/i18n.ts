@@ -13,7 +13,7 @@ const localeStorage = useLocalStorage<AppLocale>("mhl-ui-locale", detectDefaultL
 
 const messages = {
     ru: {
-        app: { title: "Поиск MyHomeLib" },
+        app: { title: "MyHomeLib" },
         common: {
             hash: "Хеш",
             version: "Версия",
@@ -146,7 +146,7 @@ const messages = {
         },
     },
     en: {
-        app: { title: "MyHomeLib Search" },
+        app: { title: "MyHomeLib" },
         common: {
             hash: "Hash",
             version: "Version",

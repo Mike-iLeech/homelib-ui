@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { ref } from "vue"
+import { useLocalStorage } from "@vueuse/core"
+import { tr } from "../../composables/useShelf"
 
-import { useI18nState } from "../../services/i18n"
 import GenreList from "../molecules/GenreList.vue"
 import YearRangeFilter from "../molecules/YearRangeFilter.vue"
 
-const { t } = useI18nState()
-const isCollapsed = ref(true)
+const mobile = window.matchMedia("(max-width: 1023px)").matches
+const isCollapsed = useLocalStorage(mobile ? "homelib.filters.mobile" : "homelib.filters.collapsed", mobile)
 
 defineProps<{
     genres: Array<{ genre: string; label: string; count: number }>
@@ -31,49 +31,61 @@ function toggleCollapse() {
 
 <template>
     <aside
-        class="card bg-base-100 border-base-300 flex flex-col border p-3 lg:sticky lg:top-4 lg:max-h-[calc(100vh-12rem)]"
+        class="card bg-base-100 border-base-300 flex flex-col border p-2 lg:sticky lg:top-3 lg:max-h-[calc(100dvh-1.5rem)]"
+        :class="isCollapsed ? 'lg:w-14' : 'lg:w-84'"
         data-test="genre-sidebar-root"
     >
-        <!-- Mobile toggle button -->
         <button
-            class="btn btn-ghost btn-sm mb-2 justify-between lg:hidden"
+            aria-controls="library-filters"
+            :aria-expanded="!isCollapsed"
+            class="btn btn-ghost justify-between px-2"
             data-test="genre-sidebar-toggle-btn"
+            :title="isCollapsed ? tr('Показать фильтры', 'Show filters') : tr('Свернуть фильтры', 'Collapse filters')"
             @click="toggleCollapse"
         >
-            <span class="font-semibold">{{ t("genres.title") }}</span>
             <svg
-                class="h-5 w-5 transition-transform"
-                :class="{ 'rotate-180': !isCollapsed }"
+                aria-hidden="true"
+                class="size-5"
                 fill="none"
                 stroke="currentColor"
+                stroke-linecap="round"
                 stroke-width="2"
                 viewBox="0 0 24 24"
-                xmlns="http://www.w3.org/2000/svg"
             >
-                <path
-                    d="M19 9l-7 7-7-7"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
+                <path d="M3 7h3m5 0h10M3 17h10m5 0h3" />
+                <circle
+                    cx="8.5"
+                    cy="7"
+                    r="2.5"
+                />
+                <circle
+                    cx="15.5"
+                    cy="17"
+                    r="2.5"
                 />
             </svg>
+            <span
+                class="mr-auto text-base font-semibold"
+                :class="{ 'lg:sr-only': isCollapsed }"
+                >{{ tr("Фильтры", "Filters") }}</span
+            >
+            <span
+                aria-hidden="true"
+                :class="{ 'lg:hidden': isCollapsed }"
+                >{{ isCollapsed ? "+" : "−" }}</span
+            >
         </button>
-
-        <!-- Collapsible content -->
         <div
-            :class="{ hidden: isCollapsed, 'lg:block': true }"
+            v-show="!isCollapsed"
+            id="library-filters"
+            class="overflow-y-auto p-2"
+            data-catalog-sidebar
             data-test="genre-sidebar-content"
         >
-            <GenreList
-                data-test="genre-list"
-                :genres="genres"
-                :selectedGenres="selectedGenres"
-                @clear="$emit('clear')"
-                @toggle="(g) => $emit('toggle', g)"
-            />
-
+            <slot />
             <div
                 v-if="availableYearRange"
-                class="border-base-300 mt-3 shrink-0 border-t pt-3"
+                class="border-base-300 mb-3 shrink-0 border-b pb-3"
                 data-test="year-filter-section"
             >
                 <YearRangeFilter
@@ -86,6 +98,13 @@ function toggleCollapse() {
                     @yearTo="(v) => $emit('yearTo', v)"
                 />
             </div>
+            <GenreList
+                data-test="genre-list"
+                :genres="genres"
+                :selectedGenres="selectedGenres"
+                @clear="$emit('clear')"
+                @toggle="(g) => $emit('toggle', g)"
+            />
         </div>
     </aside>
 </template>

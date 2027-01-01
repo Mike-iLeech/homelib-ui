@@ -1,0 +1,149 @@
+<script setup lang="ts">
+import { computed, ref, watch } from "vue"
+import { type Shelf, type Catalog, tr } from "../../composables/useShelf"
+const { shelf, catalog } = defineProps<{ shelf: Shelf; catalog: Catalog }>()
+const extra = catalog.extra
+const profile = computed(() => shelf.profile)
+const dialog = ref<HTMLDialogElement>()
+const login = ref("")
+const password = ref("")
+const register = ref(false)
+watch(
+    () => shelf.account,
+    (active) => {
+        if (active) {
+            dialog.value?.showModal()
+        }
+    },
+)
+async function signIn() {
+    if (await shelf.send("login", { name: login.value, password: password.value, register: register.value })) {
+        dialog.value?.close()
+        if (extra.value.shelf) void catalog.reload()
+    }
+}
+function closeAccount() {
+    password.value = ""
+    shelf.showAccount(false)
+}
+function toggleMode() {
+    register.value = !register.value
+    shelf.showAccount()
+}
+</script>
+<template>
+    <button
+        class="btn btn-sm border-primary/25 bg-primary/10 text-base-content rounded-full px-2"
+        data-test="account-button"
+        :title="profile?.name || tr('Вход и регистрация', 'Sign in / Register')"
+        @click="shelf.showAccount()"
+    >
+        <svg
+            aria-hidden="true"
+            class="size-5"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            viewBox="0 0 24 24"
+        >
+            <circle
+                cx="12"
+                cy="8"
+                r="4"
+            />
+            <path d="M4 21a8 7 0 0 1 16 0" />
+        </svg>
+        <span class="max-w-32 truncate">{{ profile?.name || tr("Войти", "Sign in") }}</span>
+    </button>
+    <dialog
+        ref="dialog"
+        class="modal"
+        @close="closeAccount"
+    >
+        <article class="modal-box max-w-sm">
+            <button
+                :aria-label="tr('Закрыть', 'Close')"
+                class="btn btn-ghost btn-circle btn-sm absolute top-3 right-3"
+                @click="dialog?.close()"
+            >
+                ✕
+            </button>
+            <template v-if="profile?.id">
+                <h2 class="mb-4 text-xl font-bold">{{ profile.name }}</h2>
+                <button
+                    class="btn btn-outline"
+                    @click="
+                        shelf.send('logout', {}).then((ok) => {
+                            if (ok) dialog?.close()
+                        })
+                    "
+                >
+                    {{ tr("Выйти", "Sign out") }}
+                </button>
+            </template>
+            <form
+                v-else
+                class="grid gap-3"
+                @submit.prevent="signIn"
+            >
+                <h2 class="text-xl font-bold">
+                    {{ register ? tr("Регистрация", "Register") : tr("Вход", "Sign in") }}
+                </h2>
+                <label
+                    >{{ tr("Логин", "Username")
+                    }}<input
+                        v-model.trim="login"
+                        autocomplete="username"
+                        class="input w-full"
+                        maxlength="32"
+                        minlength="3"
+                        required
+                /></label>
+                <label
+                    >{{ tr("Пароль", "Password")
+                    }}<input
+                        v-model="password"
+                        :autocomplete="register ? 'new-password' : 'current-password'"
+                        class="input w-full"
+                        maxlength="128"
+                        minlength="10"
+                        required
+                        type="password"
+                /></label>
+                <p class="text-base-content/70 text-xs">
+                    {{
+                        tr(
+                            "Логин от 3 символов без пробелов. Пароль от 10 символов. В локальной сети по HTTP используйте отдельный пароль.",
+                            "Use 3–32 letters, digits or . _ - and a separate password of at least 10 characters on local HTTP.",
+                        )
+                    }}
+                </p>
+                <button
+                    class="btn btn-primary"
+                    :disabled="shelf.busy"
+                >
+                    {{ register ? tr("Создать учётную запись", "Create account") : tr("Войти", "Sign in") }}
+                </button>
+                <button
+                    class="btn btn-ghost"
+                    type="button"
+                    @click="toggleMode"
+                >
+                    {{ register ? tr("Уже есть аккаунт", "Already registered") : tr("Зарегистрироваться", "Register") }}
+                </button>
+            </form>
+            <p
+                v-if="shelf.error"
+                class="text-error mt-2"
+            >
+                {{ shelf.error }}
+            </p>
+        </article>
+        <form
+            class="modal-backdrop"
+            method="dialog"
+        >
+            <button>{{ tr("Закрыть", "Close") }}</button>
+        </form>
+    </dialog>
+</template>

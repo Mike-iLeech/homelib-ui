@@ -4,7 +4,7 @@ import { effectScope, nextTick } from "vue"
 
 import { setLocale } from "../../services/i18n"
 import { parseView } from "../catalogHistory"
-import { useServerLibrary } from "../useServerLibrary"
+import { randomBook, useServerLibrary } from "../useServerLibrary"
 
 const page = {
     page: 1,
@@ -32,6 +32,58 @@ afterEach(() => {
     scope.stop()
     vi.unstubAllGlobals()
     vi.useRealTimers()
+})
+
+it("loads only status on home and opens editions as a catalog link", async () => {
+    const assign = vi.fn()
+    vi.stubGlobal("window", { location: { assign } })
+    const home = scope.run(() => useServerLibrary(true))!
+    request.mockResolvedValueOnce(Response.json({ ready: true, totalBooks: 20 }))
+    await home.bootstrap()
+    expect(home.isReady.value).toBe(true)
+    await home.openQuery("work=abc")
+    expect(assign).toHaveBeenCalledWith("?work=abc")
+    expect(request).toHaveBeenCalledTimes(1)
+})
+
+it("chooses a single random book within the requested language and search", async () => {
+    const signal = new AbortController().signal
+    request
+        .mockResolvedValueOnce(Response.json({ ...page, total: 3 }))
+        .mockResolvedValueOnce(Response.json({ ...page, books: [{ uid: "last" }] }))
+    const rng = vi.spyOn(Math, "random").mockReturnValue(0.999)
+    try {
+        expect((await randomBook("It lang:EN", 500, signal))?.uid).toBe("last")
+        expect(request.mock.calls[1][0]).toContain("size=1&page=3&lang=en&q=It")
+    } finally {
+        rng.mockRestore()
+    }
+    request.mockResolvedValueOnce(Response.json({ total: 0, books: [] }))
+    expect(await randomBook("missing", 500, signal)).toBeUndefined()
+    expect(request).toHaveBeenCalledTimes(3)
+})
+
+it("resets all filters, keeps the sort and preserves a reloadable empty catalog", async () => {
+    const history = { replaceState: vi.fn(), pushState: vi.fn(), scrollRestoration: "auto" }
+    vi.stubGlobal(
+        "window",
+        Object.assign(new EventTarget(), {
+            history,
+            location: { search: "?q=It&lang=ru&yearFrom=2008&genre=sf&notAuthor=Ivan&shelf=want&unique=1&order=title" },
+        }),
+    )
+    vi.stubGlobal("document", { querySelector: () => null })
+    state = scope.run(useServerLibrary)!
+    request
+        .mockResolvedValueOnce(Response.json({ ready: true }))
+        .mockImplementation(() => Promise.resolve(Response.json(page)))
+    await state.bootstrap()
+    state.resetFilters()
+    await nextTick()
+    expect(state.query()).toBe("order=title")
+    state.resetAll()
+    await nextTick()
+    expect(history.pushState.mock.calls.at(-1)?.[2]).toBe("/?catalog=1")
 })
 
 it.each([

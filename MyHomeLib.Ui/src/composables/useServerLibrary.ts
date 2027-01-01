@@ -34,7 +34,32 @@ type Page = {
     yearCounts: Record<string, number>
 }
 
-export function useServerLibrary() {
+export function splitSearchTerm(input: string) {
+    // Bare language codes can be title words, e.g. "It".
+    return { text: input.replace(languageToken, "").trim(), lang: input.match(languageToken)?.[1]?.toLowerCase() }
+}
+
+function applyTerm(params: URLSearchParams, input: string) {
+    const { text, lang } = splitSearchTerm(input)
+    if (lang) params.set("lang", lang)
+    if (text) params.set("q", text)
+}
+
+export async function randomBook(term: string, total: number, signal: AbortSignal): Promise<Book | undefined> {
+    const params = new URLSearchParams("catalog=true&size=1&page=1")
+    applyTerm(params, term)
+    if (term.trim()) {
+        const first: Page = await apiClient.search(params, signal)
+        if (first.total <= 1) return first.books[0]
+        total = first.total
+    }
+    if (!total) return
+    params.set("page", String(1 + Math.floor(Math.random() * total)))
+    const result: Page = await apiClient.search(params, signal)
+    return result.books[0]
+}
+
+export function useServerLibrary(home = false) {
     const status = ref<Awaited<ReturnType<typeof apiClient.status>> | null>(null)
     const page = ref<Page | null>(null)
     const searchTerm = ref("")
@@ -60,7 +85,7 @@ export function useServerLibrary() {
         description: status.value?.collectionTitle ?? "",
         totalBooks: totalBooks.value,
     }))
-    const isReady = computed(() => page.value !== null)
+    const isReady = computed(() => (home ? !!status.value?.ready && !status.value.error : page.value !== null))
     const currentPage = computed(() => page.value?.page ?? 1)
     const totalPages = computed(() => Math.max(1, page.value?.totalPages ?? 1))
     const filteredBooks = computed(() =>
@@ -118,7 +143,7 @@ export function useServerLibrary() {
 
     let restoringForm = false
     let editing = false
-    const navigation = typeof window === "undefined" ? null : useCatalogHistory(view(1), restore)
+    const navigation = home || typeof window === "undefined" ? null : useCatalogHistory(view(1), restore)
 
     function restore(saved: CatalogView) {
         editing = false
@@ -150,6 +175,7 @@ export function useServerLibrary() {
                 }
             }
 
+            if (home) return
             const params = new URLSearchParams({ catalog: "true", page: String(number) })
             for (const filter of exact.value) params.append(filterKey(filter), filter.value)
             for (const [k, v] of Object.entries(extra.value)) if (v) params.set(k, v)
@@ -157,14 +183,7 @@ export function useServerLibrary() {
             if (extra.value.order?.endsWith("genres")) params.set("locale", localeRef.value)
             const fetchPage = (p: URLSearchParams) =>
                 apiClient.search(p, signal, extended, extra.value.shelf ? owner.value : "")
-            // Bare language codes can be title words, e.g. "It".
-            const term = searchTerm.value
-                .replace(languageToken, (_, code: string) => {
-                    params.set("lang", code.toLowerCase())
-                    return ""
-                })
-                .trim()
-            if (term) params.set("q", term)
+            applyTerm(params, searchTerm.value)
             for (const code of selectedGenres.value) params.append("genre", code)
             if (selectedYearFrom.value) params.set("yearFrom", String(selectedYearFrom.value))
             if (selectedYearTo.value) params.set("yearTo", String(selectedYearTo.value))
@@ -331,6 +350,7 @@ export function useServerLibrary() {
         },
         query: () => queryOf(view(currentPage.value)),
         openQuery: (query: string) => {
+            if (home) return window.location.assign("?" + (query || "catalog=1"))
             const saved = parseView(query)
             navigation?.visit(saved, false)
             return restore(saved)
@@ -369,7 +389,12 @@ export function useServerLibrary() {
         formatBookGenres: (book: Book) => book.genres.map(label).join(", ") || t("genres.noGenre"),
         previousPage: () => goToPage(currentPage.value - 1),
         nextPage: () => goToPage(currentPage.value + 1),
-        resetAll: () => browse(),
+        resetFilters: () => {
+            const order = extra.value.order
+            browse()
+            if (order) extra.value = { order }
+        },
+        resetAll: () => (home ? window.location.assign(window.location.pathname) : browse()),
         magnetHash: computed(() => status.value?.collectionVersion || "—"),
         magnetUri: "/api/status",
         hasCache: false,
