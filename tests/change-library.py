@@ -73,6 +73,10 @@ with tempfile.TemporaryDirectory() as folder:
             if name == "Reader":
                 api("library", code=403)
                 api("library", dict(path=str(second), login="", secret="", password=password, revision=""), 403)
+        helpers.wait_for(lambda: api("profile")["index"]["ready"])
+        uid = api("search?order=title")["books"][0]["uid"]
+        mark = dict(uid=uid, status="read", favorite=True, stars=5, shelves=["Original"])
+        api("mark", mark, 204)
         original = api("library")
         assert original["path"] == str(first)
         change = dict(path=str(second), login="", secret="", password=password, revision=original["revision"])
@@ -90,9 +94,20 @@ with tempfile.TemporaryDirectory() as folder:
         assert title() == "Replaced"
         helpers.wait_for(lambda: api("profile")["index"]["ready"])
         book = api("search?order=title")["books"][0]
-        assert book["title"] == "Replaced"
+        assert book["title"] == "Replaced" and book["uid"] == uid
+        assert api("profile")["marks"] == []
+        api("mark", dict(mark, status="want", stars=2, shelves=["Other"]), 204)
         with client.open(url + "/download/" + book["uid"]) as response:
             assert response.read() == b"Replaced"
+        for folder, stars, collection in [(first, 5, "Original"), (first, 5, "Original"), (second, 2, "Other")]:
+            request = dict(change, path=str(folder), revision=api("library")["revision"])
+            assert api("library", request)["busy"]
+            helpers.wait_for(lambda: not api("library")["busy"], attempts=300)
+            assert not api("library")["error"]
+            helpers.wait_for(lambda: api("profile")["index"]["ready"])
+            [saved] = api("profile")["marks"]
+            assert saved["stars"] == stars and saved["shelves"] == [collection]
+        print("PASS independent marks for reused archive entries and same-source reconnect")
         print("PASS admin access, failed probe, source switch, stale form, profile, search and download")
     finally:
         ids = install.compose(config, "ps", "-q", capture_output=True, text=True).stdout.split()

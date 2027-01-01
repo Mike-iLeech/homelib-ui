@@ -15,7 +15,8 @@ public sealed class ShelfStore : IDisposable
     public int Skipped;
     public volatile int Total;
 
-    public ShelfStore(string path)
+    public volatile bool Switching;
+    public ShelfStore(string path, string catalog = "books")
     {
         _connection = new SqliteConnectionStringBuilder { DataSource = Path.Combine(path, "shelf.db") }.ToString();
         using var db = Open();
@@ -23,6 +24,8 @@ public sealed class ShelfStore : IDisposable
             PRAGMA journal_mode=WAL;
             CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, login TEXT UNIQUE, name TEXT, password TEXT);
             CREATE TABLE IF NOT EXISTS administrator(slot INTEGER PRIMARY KEY CHECK(slot=1), owner TEXT NOT NULL REFERENCES users(id));
+            CREATE TABLE IF NOT EXISTS active_catalog(slot INTEGER PRIMARY KEY, name TEXT, switching INTEGER);
+            INSERT OR IGNORE INTO active_catalog VALUES(1,'books',0);
             CREATE TABLE IF NOT EXISTS marks(owner TEXT, uid TEXT, favorite INTEGER DEFAULT 0,
                 status TEXT DEFAULT '', stars INTEGER DEFAULT 0, shelves TEXT DEFAULT '[]', downloaded INTEGER DEFAULT 0,
                 PRIMARY KEY(owner,uid));
@@ -89,6 +92,26 @@ public sealed class ShelfStore : IDisposable
                 """;
         }
         authors.ExecuteNonQuery();
+
+        // Archive/file UIDs can refer to unrelated works on another share. Park marks under
+        // their old bibliographic identity until the new shelf has been reconciled.
+        using var last = db.Sql("SELECT name,switching FROM active_catalog WHERE slot=1");
+        last.Transaction = tx;
+        var previous = last.Rows(r => (Name: r.GetString(0), Pending: r.GetBoolean(1))).Single();
+        Switching = previous.Pending;
+        if (previous.Name != catalog)
+        {
+            using var park = db.Sql("""
+                UPDATE marks SET uid=uid || ':' || coalesce(
+                    (SELECT json_array(title,authors,lang) FROM books WHERE books.uid=marks.uid),
+                    'unknown-' || @p0)
+                WHERE length(uid)=16;
+                UPDATE active_catalog SET name=@p1,switching=1 WHERE slot=1;
+                """, previous.Name, catalog);
+            park.Transaction = tx;
+            park.ExecuteNonQuery();
+            Switching = true;
+        }
         tx.Commit();
     }
 
@@ -106,6 +129,22 @@ public sealed class ShelfStore : IDisposable
         return db;
     }
 
+    public void RestoreMarks(SqliteConnection db)
+    {
+        using var tx = db.BeginTransaction();
+        using var restore = db.Sql("""
+            UPDATE OR IGNORE marks SET uid=substr(uid,1,16)
+            WHERE length(uid)>16 AND EXISTS (
+                SELECT 1 FROM books b WHERE b.uid=substr(marks.uid,1,16)
+                AND json_array(b.title,b.authors,b.lang)=substr(marks.uid,18));
+            UPDATE active_catalog SET switching=0 WHERE slot=1;
+            """);
+        restore.Transaction = tx;
+        restore.ExecuteNonQuery();
+        tx.Commit();
+        Switching = false;
+    }
+
     public void Record(string? owner, IEnumerable<Search.BookDocument> books)
     {
         if (owner == null) return;
@@ -113,6 +152,14 @@ public sealed class ShelfStore : IDisposable
         using var tx = db.BeginTransaction();
         foreach (var book in books)
         {
+            if (Switching)
+            {
+                using var restore = db.Sql("""
+                    UPDATE marks SET uid=@p1 WHERE owner=@p0 AND uid=@p1 || ':' || json_array(@p2,@p3,@p4)
+                    """, owner, book.Uid, Fold(book.Title.Trim()), Fold(book.Authors), book.Lang);
+                restore.Transaction = tx;
+                restore.ExecuteNonQuery();
+            }
             using var cmd = db.Sql("""
                 INSERT INTO marks(owner,uid,downloaded) VALUES(@p0,@p1,@p2)
                 ON CONFLICT(owner,uid) DO UPDATE SET downloaded=excluded.downloaded

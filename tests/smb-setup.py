@@ -75,6 +75,26 @@ class SmbSetup(unittest.TestCase):
                         self.assertEqual(project["volumes"]["books"],
                                          dict(external=True, name=project["name"] + "_books"))
 
+    def test_failed_rollback_keeps_both_catalogs(self):
+        import manage
+        with tempfile.TemporaryDirectory() as folder:
+            config = Path(folder) / "compose.json"
+            app = dict(image="test", environment={}, volumes=[dict(type="bind", target="/library", source=folder)])
+            manage.save(config, dict(name="test", services=dict(app=app), volumes={}))
+            def fail_rollback(path, project):
+                if "x-library" not in project:
+                    raise OSError("Disk full")
+                path.write_text(install.compose_json(project))
+
+            with patch("manage.save", fail_rollback), patch("manage.start", side_effect=RuntimeError), \
+                    patch("manage.compose") as compose, patch("manage.discard_index") as discard:
+                compose.return_value.stdout = b"/library/test.inpx"
+                with self.assertRaises(OSError):
+                    manage.switch(config, SHARE, USER, PASSWORD)
+                self.assertEqual(compose.call_count, 1)
+                discard.assert_not_called()
+                self.assertTrue(manage.load(config)["volumes"]["books"]["external"])
+
     def test_startup_error_hides_driver_details(self):
         with tempfile.TemporaryDirectory() as folder:
             config = Path(folder) / "compose.json"

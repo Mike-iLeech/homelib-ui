@@ -162,7 +162,7 @@ def switch(config, path, login, secret):
     probe = dict(name=setup, volumes=volumes, networks={"default": dict(external=True, name=network)},
                  services={"check": dict(image=app["image"], environment=env, volumes=[mount],
                                          mem_limit=app.get("mem_limit", "768m"))})
-    committed = False
+    published = committed = False
     try:
         # Neither the user database nor the control socket is mounted during indexing.
         result = compose(probe, "run", "--rm", "--no-deps", "-T", "check", "prepare",
@@ -183,21 +183,24 @@ def switch(config, path, login, secret):
         target["environment"].update(Library__InpxPath=index, Meili__IndexUid=uid)
         new["x-library"] = dict(path=path, login=login, revision=revision)
         save(config, new)
+        published = True
         try:
             start(config, service)
         except Exception:
             save(config, old)
             start(config, service)
+            published = False
             raise
         committed = True
     finally:
         try:
-            if not committed:
+            # Keep both versions if writing or starting the rollback failed.
+            if not published:
                 if volumes:
                     volumes["books"] = {}
                 compose(probe, "down", "--volumes", "--remove-orphans", timeout=60)
                 discard_index(config, uid)
-            else:
+            elif committed:
                 discard_index(config, app["environment"].get("Meili__IndexUid", "books"))
                 if previous["type"] == "volume" and previous["source"] == "books":
                     volume = old["volumes"]["books"].get("name", old["name"] + "_books")

@@ -33,7 +33,7 @@ public partial class ShelfController(ShelfStore store, LibrarySearchService sear
         if (user.ExecuteScalar() is not string name) return Ok(new { index });
         using var admin = db.Sql("SELECT (SELECT count(*) FROM users) FROM administrator WHERE owner=@p0", Owner);
         using var marks = db.Sql("""
-            SELECT uid,favorite,status,stars,shelves,downloaded FROM marks WHERE owner=@p0 ORDER BY downloaded DESC
+            SELECT uid,favorite,status,stars,shelves,downloaded FROM marks WHERE owner=@p0 AND length(uid)=16 ORDER BY downloaded DESC
             """, Owner);
         using var authors = db.Sql("SELECT author FROM favorite_authors WHERE owner=@p0 ORDER BY rowid DESC", Owner);
         var favoriteAuthors = authors.Rows(r => r.GetString(0));
@@ -121,6 +121,7 @@ public partial class ShelfController(ShelfStore store, LibrarySearchService sear
     public async Task<IActionResult> SaveMark(Mark mark, CancellationToken ct)
     {
         if (!Current) return Conflict();
+        if (store.Switching) return StatusCode(503);
         if (!Regex.IsMatch(mark.Uid, "^[a-f0-9]{16}$") || mark.Stars is < 0 or > 5
             || mark.Status is not ("" or "want" or "reading" or "read" or "dropped")
             || mark.Shelves.Length > 30 || mark.Shelves.Any(s => !ValidName(s))) return BadRequest();

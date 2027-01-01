@@ -278,7 +278,7 @@ public partial class LibraryIndexerService(
             var stable = StableFiles(initialFiles, second);
             if (!stable.Remove("")) throw new IOException("INPX changed during initial import.");
             // A rebuild must not infer removal from files still being copied.
-            if (documentsHeld > 0 && (stable.Count == 0 || stable.Count + 1 != initialFiles.Count ||
+            if ((prepare || documentsHeld > 0) && (stable.Count == 0 || stable.Count + 1 != initialFiles.Count ||
                 stable.Count + 1 != second.Count))
                 throw new IOException("Local archive directory incomplete. Keeping the existing index.");
             if (documentsHeld > 0 && stored is { Total: > 0, LocalZips: { Count: > 0 } known } &&

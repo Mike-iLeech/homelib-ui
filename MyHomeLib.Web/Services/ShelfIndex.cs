@@ -113,6 +113,7 @@ public sealed class ShelfIndex(ShelfStore store, IndexState state, MeiliClient m
         done.ExecuteNonQuery();
         using var progress = db.Sql("SELECT count(*),coalesce(sum(failed),0) FROM details");
         (store.Checked, store.Skipped) = progress.Rows(r => (r.GetInt32(0), r.GetInt32(1))).Single();
+        store.RestoreMarks(db);
         store.Ready = true;
         log.LogInformation("Shelf ready: {Total} books, {Checked} descriptions checked", actual, store.Checked);
         return true;
