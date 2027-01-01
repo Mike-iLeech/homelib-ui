@@ -10,10 +10,10 @@ const login = ref("")
 const password = ref("")
 const register = ref(false)
 watch(
-    () => shelf.account,
+    () => shelf.account && dialog.value,
     (active) => {
         if (active) {
-            dialog.value?.showModal()
+            active.showModal()
             if (profile.value?.id) void shelf.refresh()
         }
     },

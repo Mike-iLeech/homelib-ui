@@ -113,7 +113,13 @@ onMounted(async () => {
         :progressLabel="progressLabel"
         :title="metadata?.title"
         @retry="bootstrap"
-    />
+    >
+        <AccountMenu
+            v-if="server && shelf?.profile"
+            :catalog="server"
+            :shelf="shelf"
+        />
+    </LibraryLoading>
 
     <section
         v-else

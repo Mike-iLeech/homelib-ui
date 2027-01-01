@@ -120,6 +120,7 @@ const onLocaleToggle = (event: Event) => {
                 </a>
             </p>
 
+            <slot />
             <EndpointSettings v-if="IS_STANDALONE" />
         </div>
     </section>

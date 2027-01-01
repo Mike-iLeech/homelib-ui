@@ -74,6 +74,8 @@ with tempfile.TemporaryDirectory() as folder:
                         "--entrypoint", "cp", "app", "-r", "/data/.", "/fixture/")
         mounts = project["services"]["app"]["volumes"]
         mounts[mounts.index("shelf:/data")] = str(shelf) + ":/data"
+        helpers.docker("volume", "rm", project["name"] + "_shelf")
+        del project["volumes"]["shelf"]
         manage.save(config, project)
         install.compose(config, "up", "-d", "meilisearch")
         manage.start(config, "app")
