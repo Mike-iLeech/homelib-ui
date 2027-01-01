@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { IS_STANDALONE } from "../../services/endpointStore"
 import { useI18nState } from "../../services/i18n"
 
 const model = defineModel<string>({ required: true })
@@ -16,7 +17,7 @@ const { t } = useI18nState()
             class="input input-bordered w-full"
             data-test="search-input"
             name="book-search"
-            :placeholder="t('search.placeholder')"
+            :placeholder="t(IS_STANDALONE ? 'search.placeholder' : 'search.serverPlaceholder')"
             type="search"
         />
         <p

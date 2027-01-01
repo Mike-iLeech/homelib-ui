@@ -13,9 +13,10 @@ const localeStorage = useLocalStorage<AppLocale>("mhl-ui-locale", detectDefaultL
 
 const messages = {
     ru: {
-        app: { title: "Поиск MyHomeLib" },
+        app: { title: "MyHomeLib" },
         common: {
             hash: "Хеш",
+            version: "Версия",
             lastUpdate: "Последнее обновление: {value}",
             cache: "кэш",
             backend: "сервер",
@@ -38,7 +39,18 @@ const messages = {
         },
         search: {
             placeholder: "Поиск по названию, автору, серии, языку...",
+            serverPlaceholder: "Название, автор, серия или язык (например, Толстой lang:ru)",
             showingOf: "Показано {filtered} из {total} книг",
+            author: "Автор",
+            series: "Серия",
+            genre: "Жанр",
+            lang: "Язык",
+            removeFilter: "Снять фильтр",
+            exclude: "Исключить",
+            include: "Включить",
+            loginRequired: "Войдите, чтобы открыть личную полку.",
+            addFilter: "Shift + клик — добавить фильтр\nCtrl + клик — в новой вкладке",
+            excludeFilter: "Alt + клик — исключить значение",
         },
         genres: {
             title: "Жанры",
@@ -48,7 +60,7 @@ const messages = {
             noGenre: "Без жанра",
         },
         yearRange: {
-            title: "Год издания",
+            title: "Год добавления",
             from: "От",
             to: "До",
             reset: "Сбросить",
@@ -91,6 +103,7 @@ const messages = {
             parsingWithTotal: "Индексация книг: {processed}/{total} ({percent}%)",
             parsingSimple: "Индексация книг: {percent}%",
             loadingCache: "Загрузка библиотеки...",
+            serverIndex: "Сервер готовит каталог…",
             loadingCacheHints: {
                 libraryStillLoading: "Библиотека все еще загружается.",
                 dontBeNervous: "Не волнуйтесь.",
@@ -130,14 +143,16 @@ const messages = {
             inpxParseFailed: "Не удалось разобрать INPX payload.",
             reindexFailed: "Не удалось выполнить переиндексацию.",
             downloadFailed: "Не удалось скачать файл.",
+            serverSearch: "Не удалось загрузить результаты с сервера. Повторите запрос.",
             savedLibraryFailed: "Не удалось загрузить сохранённую библиотеку.",
             inpxLoadFailed: "Не удалось загрузить библиотеку из INPX.",
         },
     },
     en: {
-        app: { title: "MyHomeLib Search" },
+        app: { title: "MyHomeLib" },
         common: {
             hash: "Hash",
+            version: "Version",
             lastUpdate: "Last update: {value}",
             cache: "cache",
             backend: "backend",
@@ -160,7 +175,18 @@ const messages = {
         },
         search: {
             placeholder: "Search title, author, series, language...",
+            serverPlaceholder: "Title, author, series or language (e.g. King lang:en)",
             showingOf: "Showing {filtered} of {total} books",
+            author: "Author",
+            series: "Series",
+            genre: "Genre",
+            lang: "Language",
+            removeFilter: "Remove filter",
+            exclude: "Exclude",
+            include: "Include",
+            loginRequired: "Sign in to open your shelf.",
+            addFilter: "Shift + click to add a filter\nCtrl + click to open in a new tab",
+            excludeFilter: "Alt + click to exclude this value",
         },
         genres: {
             title: "Genres",
@@ -170,7 +196,7 @@ const messages = {
             noGenre: "No genre",
         },
         yearRange: {
-            title: "Year",
+            title: "Year added",
             from: "From",
             to: "To",
             reset: "Reset",
@@ -213,6 +239,7 @@ const messages = {
             parsingWithTotal: "Indexing books: {processed}/{total} ({percent}%)",
             parsingSimple: "Indexing books: {percent}%",
             loadingCache: "Loading books database...",
+            serverIndex: "The server is preparing the catalog…",
             loadingCacheHints: {
                 libraryStillLoading: "Library is still loading.",
                 dontBeNervous: "Don't be nervous.",
@@ -252,6 +279,7 @@ const messages = {
             inpxParseFailed: "Failed to parse INPX payload.",
             reindexFailed: "Failed to reindex.",
             downloadFailed: "Download failed.",
+            serverSearch: "Could not load results from the server. Please try again.",
             savedLibraryFailed: "Failed to load saved library.",
             inpxLoadFailed: "Failed to load library from INPX.",
         },

@@ -3,7 +3,7 @@ import { createGlobalState, watchDebounced } from "@vueuse/core"
 
 import { computed, reactive, ref, watch } from "vue"
 
-import { apiClient } from "../services/apiClient"
+import { apiClient, fetchInpx, saveBlob } from "../services/apiClient"
 import { loadGenreLabels } from "../services/genreLabelsService"
 import { getCurrentLocale, localeRef, translate } from "../services/i18n"
 import { createSearchWorkerClient } from "../services/searchIndexWorkerClient"
@@ -18,18 +18,6 @@ function formatMegabytes(bytes) {
 
 const _t0 = performance.now()
 const ts = () => `+${(performance.now() - _t0).toFixed(0)}ms`
-
-function saveBlob(blob, fileName) {
-    const url = URL.createObjectURL(blob)
-    const anchor = document.createElement("a")
-    anchor.href = url
-    anchor.download = fileName
-    anchor.style.display = "none"
-    document.body.appendChild(anchor)
-    anchor.click()
-    anchor.remove()
-    URL.revokeObjectURL(url)
-}
 
 function normalizeGenreCode(code) {
     return String(code ?? "").trim()
@@ -392,7 +380,7 @@ export const useLibraryState = createGlobalState(() => {
                 downloadedBytes: 0,
                 totalBytes: null,
             })
-            const inpxBuffer = await apiClient.fetchInpx(
+            const inpxBuffer = await fetchInpx(
                 magnetUri.value,
                 ({ downloadedBytes, totalBytes, percent }) => {
                     setProgress({ phase: "loading-backend", downloadedBytes, totalBytes, percent: percent ?? 0 })

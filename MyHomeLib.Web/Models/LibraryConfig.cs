@@ -12,9 +12,18 @@ public class LibraryConfig
 
     /// <summary>
     /// Optional path to a local .inpx file. When set, indexing reads it directly and
-    /// TorrServe is not contacted at startup. Intended for development.
+    /// TorrServe is not contacted at startup.
     /// </summary>
     public string? InpxPath { get; set; }
+
+    /// <summary>Read indexed books from ZIPs in this directory instead of TorrServe.</summary>
+    public string? ArchiveDirectory { get; set; }
+
+    /// <summary>Poll local ZIPs and INPX in serve mode. Zero disables automatic additions.</summary>
+    public int LocalScanSeconds { get; set; }
+
+    /// <summary>Remove books only after confirming a local ZIP is missing on a healthy share.</summary>
+    public bool RemoveMissingArchives { get; set; }
 
     /// <summary>Human-readable collection name, shown in OPDS and the thin UI.</summary>
     public string Title { get; set; } = "MyHomeLib";

@@ -2,7 +2,7 @@ namespace MyHomeLib.Web.Services.Search;
 
 /// <param name="Q">Free text. Empty means "everything", ordered by the index default.</param>
 /// <param name="Genres">Genre codes; multiple codes are OR-ed.</param>
-/// <param name="Author">Exact author name, as produced by the indexer.</param>
+/// <param name="Authors">Exact author names. A book must credit every selected author.</param>
 /// <param name="Page">1-based.</param>
 public record BookQuery(
     string? Q = null,
@@ -10,7 +10,7 @@ public record BookQuery(
     string? Lang = null,
     int? YearFrom = null,
     int? YearTo = null,
-    string? Author = null,
+    IReadOnlyList<string>? Authors = null,
     string? Series = null,
     IReadOnlyList<string>? ExcludedGenres = null,
     int Page = 1,
@@ -38,6 +38,7 @@ public record BookSearchResult(
     int PageSize,
     int TotalPages,
     IReadOnlyDictionary<string, int> GenreCounts,
+    IReadOnlyDictionary<string, int> YearCounts,
     IReadOnlyDictionary<string, int> LangCounts,
     IReadOnlyDictionary<string, int> SeriesCounts,
     IReadOnlyDictionary<string, int> AuthorCounts)
@@ -70,17 +71,18 @@ public record SearchWithEntities(
 /// </summary>
 public class LibrarySearchService(MeiliClient meili, IndexState state)
 {
-    private static readonly string[] Facets = ["genres", "lang"];
+    private static readonly string[] Facets = ["genres", "lang", "year"];
+    private const string NoGenre = "__no_genre__";
 
     /// <summary>Above this many books, an author's series year spans are not computed.</summary>
     private const int SeriesSummaryLimit = 1000;
 
     /// <summary>
     /// Meilisearch stops counting at its maxTotalHits, so a larger result set reports exactly
-    /// this number rather than its real size. Callers show it as "100 000+" instead of
+    /// this number rather than its real size. Callers show it with a plus sign instead of
     /// stating a total that is not true. Must match the indexer's pagination setting.
     /// </summary>
-    public const int MaxReachableHits = 100_000;
+    public const int MaxReachableHits = 1_000_000;
 
     public async Task<BookSearchResult> SearchAsync(BookQuery query, CancellationToken ct = default)
     {
@@ -118,9 +120,34 @@ public class LibrarySearchService(MeiliClient meili, IndexState state)
             response.HitsPerPage,
             response.TotalPages,
             response.FacetDistribution?.GetValueOrDefault("genres") ?? new Dictionary<string, int>(),
+            response.FacetDistribution?.GetValueOrDefault("year") ?? new Dictionary<string, int>(),
             response.FacetDistribution?.GetValueOrDefault("lang") ?? new Dictionary<string, int>(),
             response.FacetDistribution?.GetValueOrDefault("series") ?? new Dictionary<string, int>(),
             response.FacetDistribution?.GetValueOrDefault("authorList") ?? new Dictionary<string, int>());
+    }
+
+    // Keep the OR filter selectable even when the current page is restricted to one genre.
+    public async Task<BookSearchResult> SearchCatalogAsync(BookQuery query, CancellationToken ct)
+    {
+        var page = await SearchAsync(query, ct);
+        // The UI keeps the first page's genre counts while paging.
+        if (page.Page > 1) return page;
+
+        var scope = query with { Page = 1, PageSize = 1 };
+        var facets = query.Genres is { Count: > 0 }
+            ? await SearchAsync(scope with { Genres = null }, ct)
+            : page;
+        // Only the count is needed. Avoid ranking/sorting a page and collecting all facets again.
+        var untagged = await meili.SearchAsync(meili.IndexUid, new MeiliSearchRequest
+        {
+            Q = RussianText.Fold(scope.Normalized().Q),
+            Filter = BuildFilter(scope with { Genres = [NoGenre] }),
+            HitsPerPage = 1,
+            AttributesToRetrieve = [],
+        }, ct);
+        var counts = new Dictionary<string, int>(facets.GenreCounts);
+        if (untagged.TotalHits > 0) counts[NoGenre] = untagged.TotalHits;
+        return page with { GenreCounts = counts, YearCounts = facets.YearCounts };
     }
 
     /// <summary>
@@ -189,7 +216,7 @@ public class LibrarySearchService(MeiliClient meili, IndexState state)
         CancellationToken ct = default, IReadOnlyList<string>? excludedGenres = null)
     {
         var result = await SearchAsync(new BookQuery(
-            Author: author,
+            Authors: [author],
             ExcludedGenres: excludedGenres,
             Page: page,
             PageSize: pageSize,
@@ -259,7 +286,7 @@ public class LibrarySearchService(MeiliClient meili, IndexState state)
         {
             var codes = query.Genres
                 .Where(g => !string.IsNullOrWhiteSpace(g))
-                .Select(g => $"genres = {Quote(g)}");
+                .Select(g => g.Equals(NoGenre, StringComparison.OrdinalIgnoreCase) ? "genres IS EMPTY" : $"genres = {Quote(g)}");
 
             var joined = string.Join(" OR ", codes);
             if (!string.IsNullOrEmpty(joined)) filters.Add($"({joined})");
@@ -268,8 +295,9 @@ public class LibrarySearchService(MeiliClient meili, IndexState state)
         if (!string.IsNullOrWhiteSpace(query.Lang))
             filters.Add($"lang = {Quote(query.Lang)}");
 
-        if (!string.IsNullOrWhiteSpace(query.Author))
-            filters.Add($"authorList = {Quote(query.Author)}");
+        foreach (var author in query.Authors ?? [])
+            if (!string.IsNullOrWhiteSpace(author))
+                filters.Add($"authorList = {Quote(author)}");
 
         if (!string.IsNullOrWhiteSpace(query.Series))
             filters.Add($"series = {Quote(query.Series)}");
@@ -289,5 +317,5 @@ public class LibrarySearchService(MeiliClient meili, IndexState state)
     }
 
     /// <summary>Meilisearch filter literals are single-quoted; embedded quotes are escaped.</summary>
-    private static string Quote(string value) => $"'{value.Replace("'", "\\'")}'";
+    internal static string Quote(string value) => $"'{value.Replace("'", "\\'")}'";
 }

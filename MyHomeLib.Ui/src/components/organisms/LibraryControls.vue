@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from "vue"
 
-import { getApiBase } from "../../services/endpointStore"
+import { getApiBase, IS_STANDALONE } from "../../services/endpointStore"
 import { setLocale, useI18nState } from "../../services/i18n"
+import LibraryLogo from "../molecules/LibraryLogo.vue"
 import type { LibraryMetadata } from "../../types/library"
 
 interface IndexProgress {
@@ -16,6 +17,7 @@ interface IndexProgress {
 }
 
 const props = defineProps<{
+    home?: boolean
     hash: string
     magnetUri: string
     metadata: LibraryMetadata | null
@@ -224,19 +226,16 @@ function lastDescriptionLine() {
 
 <template>
     <header
-        class="mb-4 flex flex-col items-start justify-between gap-4 lg:flex-row"
+        class="mb-4 flex flex-wrap items-center justify-between gap-3"
         data-test="library-controls-root"
     >
         <div class="flex flex-col gap-1">
-            <h1
-                class="text-2xl font-semibold"
+            <LibraryLogo
+                v-if="!home"
+                class="text-2xl"
                 data-test="library-controls-title"
-            >
-                {{ t("app.title") }}
-            </h1>
-            <div
-                class="md:divide-base-content/20 flex flex-col gap-1 md:flex-row md:items-start md:gap-0 md:divide-x lg:items-center"
-            >
+            />
+            <div class="md:divide-base-content/20 flex flex-wrap items-center gap-2 text-sm md:gap-0 md:divide-x">
                 <p
                     v-if="lastDescriptionLine()"
                     class="text-base-content/80 text-sm md:pr-4"
@@ -248,7 +247,7 @@ function lastDescriptionLine() {
                     class="text-base-content/70 md:px-4"
                     data-test="library-controls-hash"
                 >
-                    {{ t("common.hash") }}:
+                    {{ t(IS_STANDALONE ? "common.hash" : "common.version") }}:
                     <a
                         class="hover:text-primary inline-flex items-baseline gap-1 font-mono underline transition-colors"
                         data-test="library-controls-hash-link"
@@ -283,7 +282,7 @@ function lastDescriptionLine() {
                     class="text-base-content/70 md:pl-4"
                     data-test="library-controls-books-count"
                 >
-                    {{ booksCountText(metadata.totalBooks) }}
+                    {{ booksCountText(metadata.totalBooks ?? 0) }}
                 </p>
                 <!-- <p
                     v-if="lastUpdatedAt"
@@ -293,7 +292,7 @@ function lastDescriptionLine() {
                 </p> -->
             </div>
         </div>
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="ml-auto flex flex-wrap items-center gap-2">
             <label class="swap btn btn-ghost btn-sm border-base-300 border px-2">
                 <input
                     :checked="locale === 'en'"
@@ -382,6 +381,7 @@ function lastDescriptionLine() {
                     </li>
                 </ul>
             </div>
+            <slot name="account" />
         </div>
     </header>
     <p

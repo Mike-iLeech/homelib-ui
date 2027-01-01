@@ -25,7 +25,7 @@ public enum IndexOutcome
 /// Skips the whole thing when the stored signature matches the INPX on hand, so a
 /// container restart is seconds rather than minutes.
 /// </summary>
-public class LibraryIndexerService(
+public partial class LibraryIndexerService(
     IServiceScopeFactory scopeFactory,
     MeiliClient meili,
     IndexState state,
@@ -69,9 +69,13 @@ public class LibraryIndexerService(
         Pagination = new MeiliPaginationSettings { MaxTotalHits = LibrarySearchService.MaxReachableHits },
     };
 
+    private bool MonitorsLocalFiles => _config.LocalScanSeconds > 0 && !string.IsNullOrWhiteSpace(_config.InpxPath)
+        && !string.IsNullOrWhiteSpace(_config.ArchiveDirectory);
+
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         var delay = PassRetryDelay;
+        var monitor = MonitorsLocalFiles;
 
         try
         {
@@ -79,13 +83,21 @@ public class LibraryIndexerService(
             {
                 try
                 {
-                    await IndexAsync(ct);
-                    return;
+                    await IndexAsync(ct, monitor);
+                    break;
+                }
+                catch (Exception ex) when (monitor && state.IsReady && !ct.IsCancellationRequested
+                    && (ex is InvalidOperationException || delay > PassRetryDelay))
+                {
+                    // A failed optional replacement must not disable live search or polling.
+                    logger.LogWarning(ex, "[Index] keeping live index and resuming local monitoring");
+                    break;
                 }
                 // After a host reboot the containers start in any order (Docker's restart
                 // policy ignores depends_on), so a dependency being down is expected and
                 // passes by itself. Giving up would leave the library down until a restart.
-                catch (Exception ex) when (IsTransient(ex) && !ct.IsCancellationRequested)
+                catch (Exception ex) when (!ct.IsCancellationRequested && (IsTransient(ex)
+                    || (monitor && ex is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException)))
                 {
                     logger.LogError(ex, "[Index] startup indexing failed, next attempt in {Delay}", delay);
 
@@ -97,6 +109,7 @@ public class LibraryIndexerService(
                 await Task.Delay(delay, ct);
                 delay = delay * 2 < MaxPassRetryDelay ? delay * 2 : MaxPassRetryDelay;
             }
+            if (monitor) await MonitorLocalAsync(ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -120,8 +133,11 @@ public class LibraryIndexerService(
     /// Runs one indexing pass. Public so the <c>index</c> command can drive it without a web
     /// host; the hosted service is just this method on a background thread.
     /// </summary>
-    public async Task<IndexOutcome> IndexAsync(CancellationToken ct)
+    public async Task<IndexOutcome> IndexAsync(CancellationToken ct, bool monitor = false, bool prepare = false)
     {
+        if (!monitor && MonitorsLocalFiles && _config.RemoveMissingArchives)
+            throw new InvalidOperationException("The INPX-only index command cannot update a library with RemoveMissingArchives. Use the web service with Library__ForceReindex=true for a rebuild.");
+
         state.Set(IndexPhase.WaitingForSearchEngine, "Waiting for the search engine");
 
         if (!await meili.WaitUntilHealthyAsync(TimeSpan.FromMinutes(5), ct))
@@ -137,9 +153,34 @@ public class LibraryIndexerService(
         // library with nothing in it while cheerfully reporting a full count. Ask the index.
         var documentsHeld = await meili.CountDocumentsAsync(meili.IndexUid, ct);
 
-        var recordLooksTrustworthy = stored is not null
+        // A switch must validate the entire replacement in its own empty index.
+        if (prepare && (!MonitorsLocalFiles || stored != null || documentsHeld != 0))
+            throw new InvalidOperationException("Expected a fresh local index.");
+
+        // A crash between deleting UIDs and publishing the new total is recoverable.
+        if (monitor && stored?.LocalZips?.ContainsValue(Removing) == true && documentsHeld > 0)
+            stored.Total = documentsHeld;
+
+        // A filtered library cannot inherit books extracted from ZIPs without an INPX row.
+        var compatible = stored?.IncludeDeleted is bool previousMode
+            ? previousMode == _config.IncludeDeleted
+            : !monitor || _config.IncludeDeleted;
+        var recordLooksTrustworthy = compatible && stored is not null
             && stored.SchemaVersion == DocumentSchemaVersion
             && documentsHeld >= stored.Total;
+
+        // Serve the last good local index immediately, even if the share is still mounting.
+        // Only the monitor should apply changes from files that might still be copying.
+        if (monitor && recordLooksTrustworthy && stored is { Total: > 0 })
+        {
+            state.Ready(stored.Total, stored.CollectionTitle, stored.CollectionVersion,
+                DateTimeOffset.TryParse(stored.IndexedAt, out var at) ? at : DateTimeOffset.UtcNow);
+            if (!_config.ForceReindex)
+            {
+                await meili.ApplySettingsAsync(meili.IndexUid, BookIndexSettings, ct);
+                return IndexOutcome.ServedExisting;
+            }
+        }
 
         if (stored is { Total: > 0 } && documentsHeld < stored.Total)
         {
@@ -155,6 +196,7 @@ public class LibraryIndexerService(
         // partial download. Parsing is the only honest proof the bytes are intact, and it
         // has to happen anyway to fingerprint the collection, so it costs nothing extra.
         byte[] inpx;
+        var initialFiles = monitor ? LocalFiles() : null;
         InpxLibrary metadata;
         InpxSignatureResult fingerprint;
 
@@ -173,6 +215,9 @@ public class LibraryIndexerService(
                 using var signatureStream = new MemoryStream(inpx, writable: false);
                 // Fingerprint the same set that will be indexed, or the counts disagree.
                 fingerprint = InpxSignature.Compute(signatureStream, _config.IncludeDeleted);
+                if (monitor && fingerprint.BookCount == 0 && (_config.IncludeDeleted ||
+                    InpxSignature.Compute(new MemoryStream(inpx), includeDeleted: true).BookCount == 0))
+                    throw new InvalidDataException("Empty local INPX.");
                 break;
             }
             catch (Exception ex) when ((ex is InvalidDataException || IsTransient(ex)) && !ct.IsCancellationRequested)
@@ -184,8 +229,7 @@ public class LibraryIndexerService(
                     // built earlier it is still perfectly good, and refusing to serve it would
                     // turn a transient download problem into an outage. Serve what we have and
                     // say so; the next restart will try the collection again.
-                    if (stored is { Total: > 0 } && stored.SchemaVersion == DocumentSchemaVersion
-                        && documentsHeld >= stored.Total)
+                    if (recordLooksTrustworthy && stored is { Total: > 0 })
                     {
                         logger.LogError(ex,
                             "[Index] collection index unavailable after {Attempts} attempts — serving the " +
@@ -220,8 +264,72 @@ public class LibraryIndexerService(
 
         // Settings are applied on every start, not just on a rebuild: changing a filterable
         // or sortable attribute must not require re-pushing 586k unchanged documents.
-        await meili.EnsureIndexAsync(meili.IndexUid, "uid", ct);
-        await meili.ApplySettingsAsync(meili.IndexUid, BookIndexSettings, ct);
+        if (!monitor || documentsHeld == 0)
+        {
+            await meili.EnsureIndexAsync(meili.IndexUid, "uid", ct);
+            await meili.ApplySettingsAsync(meili.IndexUid, BookIndexSettings, ct);
+        }
+
+        if (initialFiles != null)
+        {
+            // Use the same ZIP validation and FB2 discovery on a cold start as on subsequent scans.
+            await Task.Delay(TimeSpan.FromSeconds(_config.LocalScanSeconds), ct);
+            var second = LocalFiles();
+            var stable = StableFiles(initialFiles, second);
+            if (!stable.Remove("")) throw new IOException("INPX changed during initial import.");
+            // A rebuild must not infer removal from files still being copied.
+            if ((prepare || documentsHeld > 0) && (stable.Count == 0 || stable.Count + 1 != initialFiles.Count ||
+                stable.Count + 1 != second.Count))
+                throw new IOException("Local archive directory incomplete. Keeping the existing index.");
+            if (documentsHeld > 0 && stored is { Total: > 0, LocalZips: { Count: > 0 } known } &&
+                !await ConfirmRebuildSourceAsync(known, stable, initialFiles[""], ct))
+            {
+                if (state.IsReady)
+                {
+                    logger.LogWarning("[Index] cannot safely rebuild, continuing normal local monitoring");
+                    return IndexOutcome.ServedExisting;
+                }
+                throw new IOException("Cannot confirm missing archives. Keeping the existing index.");
+            }
+            state.Set(IndexPhase.Indexing, "Indexing local archives");
+            using var stream = new MemoryStream(inpx, writable: false);
+            var next = new IndexStateDocument { SchemaVersion = DocumentSchemaVersion };
+            if (documentsHeld == 0 && !prepare)
+                await ApplyInpxAsync(next, stable, stream, fingerprint, ct);
+            else
+            {
+                await meili.RebuildAsync(BookIndexSettings, async staging =>
+                {
+                    using var writer = new LibraryIndexerService(scopeFactory, staging, new IndexState(), libraryConfig, logger);
+                    await writer.ApplyInpxAsync(next, stable, stream, fingerprint, ct);
+                    // An INPX can list forthcoming books in an otherwise readable ZIP.
+                    // Only an unreadable archive is unsafe to publish.
+                    if (writer._waitingForZip.Keys.Any(name => stable.ContainsKey(name) &&
+                        next.LocalZips?.GetValueOrDefault(name) != stable[name]))
+                        throw new IOException("Incomplete ZIP during rebuild. Keeping the existing index.");
+                    if (_config.IncludeDeleted)
+                    {
+                        next.LocalZips ??= [];
+                        foreach (var (name, version) in stable)
+                        {
+                            if (next.LocalZips.ContainsKey(name)) continue;
+                            await writer.IndexZipAsync(name, version, null, next, ct);
+                            next.LocalZips[name] = version;
+                        }
+                        await writer.PublishLocalAsync(next, ct);
+                    }
+                    var current = LocalFiles();
+                    // A nonempty INPX with only explicit withdrawals legitimately filters to zero.
+                    var allWithdrawn = !_config.IncludeDeleted && fingerprint.BookCount == 0 &&
+                        InpxSignature.Compute(new MemoryStream(inpx), includeDeleted: true).Archives.Keys.All(stable.ContainsKey);
+                    if ((next.Total == 0 && !allWithdrawn) || current.Count != initialFiles.Count || current.GetValueOrDefault("") != initialFiles[""] ||
+                        stable.Any(p => current.GetValueOrDefault(p.Key) != p.Value))
+                        throw new IOException("Local library changed or empty. Keeping the existing index.");
+                }, ct);
+                state.Ready(next.Total, next.CollectionTitle, next.CollectionVersion, DateTimeOffset.Parse(next.IndexedAt));
+            }
+            return IndexOutcome.Rebuilt;
+        }
 
         if (!_config.ForceReindex
             && stored?.Signature == signature
@@ -295,6 +403,7 @@ public class LibraryIndexerService(
         await meili.SaveIndexStateAsync(new IndexStateDocument
         {
             Signature = signature,
+            IncludeDeleted = _config.IncludeDeleted,
             Total = total,
             CollectionTitle = collectionTitle,
             CollectionVersion = metadata.Version,
@@ -389,7 +498,7 @@ public class LibraryIndexerService(
     /// Awaits each batch rather than queueing them all: Meilisearch buffers pending tasks
     /// in memory, and this branch targets hosts where that is the scarce resource.
     /// </summary>
-    private async Task<int> FlushAsync(List<BookDocument> batch, CancellationToken ct)
+    private async Task<int> FlushAsync(IReadOnlyCollection<BookDocument> batch, CancellationToken ct)
     {
         var taskUid = await meili.AddDocumentsAsync(meili.IndexUid, batch, ct);
         await meili.WaitForTaskAsync(taskUid, ct);

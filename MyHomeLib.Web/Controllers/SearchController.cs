@@ -20,24 +20,31 @@ public class SearchController(LibrarySearchService search, IndexState state) : C
         [FromQuery] string? lang,
         [FromQuery] int? yearFrom,
         [FromQuery] int? yearTo,
-        [FromQuery] string? author,
+        [FromQuery(Name = "author")] string[]? authors,
+        [FromQuery] string? series,
         [FromQuery] int page = 1,
         [FromQuery] int size = 30,
         [FromQuery] string? sort = null,
+        [FromQuery] bool catalog = false,
         CancellationToken ct = default)
     {
         if (!state.IsReady) return NotReady();
 
-        var found = await search.SearchWithEntitiesAsync(new BookQuery(
+        var query = new BookQuery(
             Q: q,
             Genres: genres,
             Lang: lang,
             YearFrom: yearFrom,
             YearTo: yearTo,
-            Author: author,
+            Authors: authors,
+            Series: series,
+            SeriesOrder: !string.IsNullOrWhiteSpace(series) && string.IsNullOrWhiteSpace(q) && sort == null,
             Page: page,
             PageSize: size,
-            NewestFirst: string.Equals(sort, "new", StringComparison.OrdinalIgnoreCase)), ct);
+            NewestFirst: string.Equals(sort, "new", StringComparison.OrdinalIgnoreCase));
+        if (catalog) return Ok(await search.SearchCatalogAsync(query, ct));
+
+        var found = await search.SearchWithEntitiesAsync(query, ct);
 
         var result = found.Books;
 
@@ -90,7 +97,7 @@ public class SearchController(LibrarySearchService search, IndexState state) : C
         if (string.IsNullOrWhiteSpace(name)) return BadRequest("name is required.");
 
         var result = await search.SearchAsync(new BookQuery(
-            Series: name, Author: author, Page: page, PageSize: size, SeriesOrder: true), ct);
+            Series: name, Authors: author is null ? null : [author], Page: page, PageSize: size, SeriesOrder: true), ct);
 
         return Ok(new { series = name, books = result.Books, total = result.Total, totalPages = result.TotalPages });
     }

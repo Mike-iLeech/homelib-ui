@@ -218,7 +218,7 @@ public class OpdsController(
 
         var result = await search.SearchAsync(new BookQuery(
             Series: name,
-            Author: string.IsNullOrWhiteSpace(author) ? null : author,
+            Authors: string.IsNullOrWhiteSpace(author) ? null : [author],
             Page: page,
             PageSize: PageSize,
             SeriesOrder: true), ct);

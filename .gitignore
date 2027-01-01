@@ -391,3 +391,7 @@ docker-compose.prod.yml
 
 # SPA build output copied here by the BuildClientUi target
 MyHomeLib.Web/wwwroot/
+MyHomeLib.Web/shelf/
+/shelf/
+/.homelib/
+/.homelib-*/

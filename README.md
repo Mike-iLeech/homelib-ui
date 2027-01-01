@@ -2,13 +2,48 @@
 
 ![MyHomeLib UI Preview](./docs/preview.png)
 
-Самохостируемое веб-приложение для поиска и скачивания книг с библиотеки [Флибуста](https://flibusta.is/), распространяемой через BitTorrent.
+Этот форк ищет и скачивает книги прямо из локальной или сетевой библиотеки. Вариант с BitTorrent описан ниже отдельно.
 
 > **English version** — [see below](#myhomelib-ui--english)
 
 ---
 
-## Как это работает
+## Установка форка со своей библиотекой
+
+Нужны Linux с локальным Docker Engine, Docker Compose v2 или новее, Git, Python 3.10+ и доступ к Docker. В одной папке должны лежать **один файл INPX и ZIP-архивы с FB2**. Установщик собирает текущую копию форка, создаёт ключ поиска и запускает MyHomeLib и Meilisearch. TorrServe и magnet-ссылка не нужны.
+
+```bash
+git clone --branch feature/hp-library https://github.com/Mike-iLeech/homelib-ui.git
+cd homelib-ui
+python3 install.py
+```
+
+Откройте одноразовую ссылку из терминала на этом компьютере в течение 15 минут. Укажите папку и создайте администратора. Если путь уже известен, передайте его в команде установки. Тогда мастер пропустит ввод пути и предложит параметры доступа для сетевой папки.
+
+```bash
+# Пример для локальной папки
+python3 install.py --library /srv/books
+
+# Пример для сетевой папки и настройки целиком в терминале
+python3 install.py --terminal --library '//NAS/Books/Flibusta'
+```
+
+- По SSH удобнее запустить `python3 install.py --terminal`. Без параметра `--library` установщик спросит путь. Для браузерного мастера подключитесь командой `ssh -L 5081:127.0.0.1:5081 user@server` и откройте ссылку на своём компьютере. Мастер слушает только адрес 127.0.0.1 и закрывается после настройки.
+- Путь относится к серверу Docker. Поддерживаются пути вида `\\NAS\Books` и `//NAS/Books` по SMB 3.1.1. Папка подключается только для чтения. Для гостевого доступа оставьте флажок снятым. Для защищённой папки включите **Использовать логин и пароль SMB** и введите логин (можно `ДОМЕН\логин`) и пароль от шары. В терминале нажмите Enter вместо логина для гостевого доступа. Пароль вводится скрыто.
+- Для SMB заведите отдельную учётную запись с правом чтения. Установщик передаёт пароль через стандартный ввод. Docker хранит его в параметрах тома `<проект>_books`, доступных администраторам Docker. В `compose.json` сохраняется только ссылка на этот том. Сохраните том при обновлении. Используйте стабильный IPv4 сервера. Для NFS, других версий SMB и логинов или паролей с запятыми сначала смонтируйте ресурс на сервере и укажите точку монтирования.
+- После запуска зайдите на `http://адрес-сервера:5080/`. Первая проверка стабильности архивов занимает минуту, затем начинается индексация. Изменения отслеживаются автоматически. Администратор видит в профиле число учётных записей. Самостоятельная регистрация читателей остаётся открытой. Каталог и скачивание доступны без входа. Используйте доверенную сеть или настройте защищённый доступ через HTTPS.
+- Для обновления этой установки обновите исходники и снова выполните `python3 install.py`. Папка `.homelib` содержит конфигурацию и ключ поиска. Сохраняйте её и тома Docker `shelf` (учётные записи и полки) и `search` (индекс). Если том учётных записей утерян, установщик прервёт обновление до его восстановления. Не публикуйте конфигурацию. Команда `docker compose -f .homelib/compose.json ps` покажет состояние сервисов.
+- Это отдельная установка на свободном порту 5080. Она не переносит существующие данные из вручную настроенного Compose и не назначает администратором первого зарегистрировавшегося пользователя.
+
+### Смена библиотеки без переустановки
+
+Войдите администратором и откройте в профиле **Подключение библиотеки**. Укажите новую папку на сервере или сетевой путь. Для защищённой шары введите логин и пароль SMB заново. Для перехода на гостевой доступ снимите флажок. Подтвердите действие паролем администратора MyHomeLib и нажмите **Проверить и подключить**. Для передачи паролей используйте HTTPS или SSH-туннель.
+
+Приложение проверяет папку и строит отдельный индекс. До переключения старая библиотека остаётся доступной. Нужен запас диска под второй индекс. При переключении контейнер приложения ненадолго перезапускается, затем личные полки сверяются с новым каталогом. Учётные записи, отметки и сохранённые поиски остаются в прежней базе. Статус можно посмотреть, снова открыв профиль. Если новая папка не прошла проверку, прежняя конфигурация сохраняется.
+
+При обновлении старой установки, созданной через `install.py`, один раз запустите обновлённый установщик без параметров. Он подключит локальный помощник `manage.py`. На Linux с systemd помощник работает как служба от имени пользователя установки. Для пользовательской службы понадобится действующий сеанс systemd или включённый linger. Без systemd запустите `python3 manage.py` из каталога установки под тем же пользователем и оставьте процесс работающим. Помощник использует доступ к Docker на сервере и локальный Unix-сокет в `.homelib/control`. Веб-контейнер не получает сокет Docker. Защитите каталог установки от записи посторонними пользователями.
+
+## Как работает вариант с BitTorrent
 
 Библиотека Флибусты — один большой торрент (~500 ГБ), содержащий тысячи ZIP-архивов с книгами в формате FB2, а также INPX-файл с метаданными всех книг.
 
@@ -147,6 +182,88 @@ Meili__ApiKey="ваш-ключ"
 Library__InpxPath="D:\books\flibusta_fb2_local.inpx"
 ```
 
+### Автоматическое пополнение локальной библиотеки
+
+Для сервера с локальным INPX задайте `Library__ArchiveDirectory` и `Library__LocalScanSeconds=60`.
+Подключите папку только для чтения. После двух проверок с одинаковыми размером и временем
+изменения сервер добавляет книги из новых ZIP. Если их ещё нет в INPX, он читает описание
+из FB2 в корне ZIP. Для таких книг дата берётся из записи ZIP. При `IncludeDeleted=false`
+сервер ждёт INPX, поскольку только он содержит отметку об удалении.
+
+Обновляйте INPX под прежним именем. Сведения из него имеют приоритет. Поиск остаётся
+доступным. Пропущенные строки сохраняются. При `IncludeDeleted=false` явная отметка
+об удалении убирает книгу из поиска. Крупные файлы лучше копировать с временным расширением и переименовывать
+после завершения. Проверка на тестовых данных требует Docker и локальных образов
+приложения и Meilisearch v1.24 — `python3 tests/local-refresh.py IMAGE`.
+
+#### Удаление книг при удалении ZIP
+
+Для локальной папки включите `Library__RemoveMissingArchives=true` вместе с опросом.
+После трёх успешных проверок подряд с одним и тем же списком пропавших ZIP сервер удалит
+из поиска только книги этих архивов. Папка остаётся доступной только для чтения.
+Возврат архива запускает импорт, даже если его имя, размер и дата сохранились.
+
+Сервер проверяет отсутствие файлов по отдельности, открывает INPX и другой известный ZIP.
+Ошибка доступа, пустая папка или пропажа более 10% известных архивов сбрасывает отсчёт.
+В небольшой коллекции допускается удаление одного ZIP. Последний архив и последние книги
+автоматически не удаляются. Массовое удаление требует отдельного обслуживания.
+В этом режиме команда `index` заблокирована, поскольку INPX может содержать удалённые ZIP.
+Для принудительной пересборки запустите сервер с `Library__ForceReindex=true`.
+
+При пересборке существующей коллекции в режиме опроса сервер сначала строит временный
+индекс. Нужен запас дискового пространства под вторую копию. При потере известных ZIP
+переключение откладывается. Совместимый старый индекс продолжает обслуживать поиск.
+
+### Личные полки и дополнительные фильтры
+
+Для локальной библиотеки с опросом ZIP и `RemoveMissingArchives=true` подключите отдельную
+записываемую папку. Пример настроек сервиса приложения в Docker Compose
+
+```yaml
+environment:
+  Library__ShelfPath: /data
+volumes:
+  - ./shelf:/data
+```
+
+Сохраните существующие параметры и подключение архивов только для чтения. Ограничьте доступ
+к папке `shelf`. В ней находятся SQLite с учётными записями, отметками и дополнительным каталогом,
+а также ключи сеансов. Резервируйте их вместе при остановленном приложении либо используйте
+согласованную копию SQLite. Обычная переиндексация Meilisearch не удаляет личные данные.
+
+Регистрация открыта посетителям приложения. Гостям доступны поиск и скачивание.
+Используйте HTTPS для передачи паролей. Каждая учётная запись имеет собственные оценки,
+подборки, статусы, историю скачиваний через основной интерфейс и сохранённые запросы.
+В карточке по клику на название можно подписаться на автора. Лента «Подписки» показывает
+новые поступления после подписки внутри приложения. Первичная загрузка исключена из новинок.
+Столбец даты сохраняет значение INPX или ZIP.
+
+Нажмите на имя в шапке, чтобы открыть профиль. Счётчики статусов и избранного ведут
+на соответствующие полки и учитывают доступные книги. Любимых авторов можно добавить
+через поиск в профиле, из списка подписок или в карточке книги. Их имена на главной
+открывают книги выбранного автора. Удаление из любимых сохраняет подписку и наоборот.
+
+В разделе «Мои подборки» нажмите на название, чтобы открыть книги, на карандаш,
+чтобы переименовать подборку, или на корзину, чтобы удалить её после подтверждения.
+Книги, отметки и другие подборки сохраняются. Новое название должно быть свободно.
+При переименовании подборки все ваши сохранённые поиски с ней автоматически
+переходят на новое название. При удалении подборки из них убирается только её фильтр.
+Остальные условия, сортировка и номер страницы сохраняются. Если подборка была
+единственным условием, сохранённый поиск открывает весь каталог.
+
+Заголовки таблицы сортируют всю выдачу. Shift добавляет условие, Alt исключает его.
+«Исключать по клику» позволяет исключать авторов, серии, жанры и языки из выдачи.
+Кнопка «−» рядом с жанром или активным условием исключает значение, «+» делает его
+положительным фильтром, а «×» снимает условие.
+Адрес сохраняет параметры выдачи. «Скрыть дубли» группирует по названию, авторам и языку.
+Через карточку доступны остальные издания. Пакеты ZIP ограничены 300 книгами и 512 МиБ
+до сжатия. Для длинных серий доступны следующие части. При превышении размера уменьшите выборку.
+
+Фоновый обработчик сохраняет прогресс по книгам и читает только заголовки FB2. Поля
+аннотации, переводчика и издательства доступны для поиска по мере обработки. Покрытие
+показано в «Ещё фильтры». Обложки загружаются по запросу и кешируются в памяти.
+Проверка с синтетическими архивами и отдельными контейнерами — `python3 tests/shelf.py IMAGE`.
+
 ### Индексация из командной строки
 
 Индекс можно построить без запуска веб-сервера — удобно для cron или шага деплоя:
@@ -185,8 +302,11 @@ npm run dev
 
 | Ключ | Обязательно | По умолчанию | Описание |
 |------|-------------|--------------|----------|
-| `MagnetUri` | Да | — | Магнет-ссылка библиотеки. Без неё книги не скачиваются |
-| `InpxPath` | Нет | — | Локальный `.inpx`: индексация без обращения к TorrServe (для разработки) |
+| `MagnetUri` | Для торрента | — | Магнет-ссылка библиотеки |
+| `InpxPath` | Для локального индекса | — | Путь к файлу INPX для индексации и загрузки в браузер |
+| `ArchiveDirectory` | Для локальных ZIP | — | Каталог с архивами из INPX. Подключите его только для чтения. Приоритет перед TorrServe |
+| `LocalScanSeconds` | Нет | 0 | Интервал проверки локальных архивов и INPX в секундах. 0 отключает проверку |
+| `RemoveMissingArchives` | Нет | false | Убирать книги после подтверждённого удаления локального ZIP |
 | `Title` | Нет | `MyHomeLib` | Название коллекции, если его нет в самом INPX |
 | `ForceReindex` | Нет | `false` | Переиндексировать при старте, даже если ничего не изменилось |
 | `IncludeDeleted` | Нет | `true` | Индексировать книги, помеченные в INPX как удалённые. Флаг означает «снято с сайта», а не «нет в торренте» — файл почти всегда на месте |
@@ -271,9 +391,10 @@ npm run dev
 
 - **Поиск** по названию, автору, серии — с допуском опечаток (Meilisearch). `ё` и `е` не различаются.
 - **Фильтры** — жанр, язык, автор, серия.
+- На основной странице нажмите на значение в таблице для новой выборки. **Shift + клик** добавляет фильтр к текущему поиску, средняя кнопка открывает отдельную вкладку. Для нескольких авторов показываются их совместные книги. Из выбранных жанров достаточно совпадения с одним. Чтобы снять фильтр, нажмите на него под строкой поиска.
 - **Год** — это год **поступления книги в коллекцию**, а не год издания: даты издания в INPX нет.
 
-SPA (`/`) пока ищет по собственному индексу в браузере (MiniSearch), а не через Meilisearch.
+Основная страница (`/`) проверяет `/api/status` и запрашивает по 30 книг через `/api/search?catalog=true`. Поиск и фильтрацию выполняет Meilisearch. Книги скачиваются по UID через `/download/{uid}`.
 
 ---
 
@@ -292,7 +413,7 @@ TorrServe загружает только те фрагменты торрент
 
 - **Сервер** (~100–200 МБ): INPX держится в памяти только во время индексации, книги на диск не сохраняются.
 - **Meilisearch**: ~1,5–2 ГБ на диске под индекс ~700 000 книг. Пик потребления RAM приходится на индексацию и ограничивается `MEILI_MAX_INDEXING_MEMORY`.
-- **Браузер**: `/m` — единицы килобайт на страницу. SPA строит собственный индекс в IndexedDB и занимает ~300–500 МБ.
+- **Браузер** загружает страницу результатов и счётчики фильтров. Только отдельная standalone-сборка скачивает INPX и строит индекс в IndexedDB.
 
 ---
 
@@ -303,7 +424,7 @@ MyHomeLibServer.slnx
 ├── MyHomeLib.Library/   # Модель книги, парсер INPX, отпечаток коллекции (.NET)
 ├── MyHomeLib.Web/       # ASP.NET Core: индексация, поиск, OPDS, /m, загрузки
 ├── MyHomeLib.Ui/        # Vue 3 + TypeScript + Vite SPA
-└── inpx-parser/         # npm-пакет: парсер INPX для браузера (используется SPA)
+└── inpx-parser/         # парсер INPX для standalone-сборки
 ```
 
 ### Ключевые файлы
@@ -320,7 +441,8 @@ MyHomeLibServer.slnx
 | `MyHomeLib.Web/Services/HttpRangeStream.cs` | Seekable Stream поверх HTTP Range |
 | `MyHomeLib.Web/Controllers/OpdsController.cs` | OPDS 1.2 каталог |
 | `MyHomeLib.Web/Views/Thin/` | Страницы `/m` без JavaScript |
-| `MyHomeLib.Ui/src/workers/searchIndex.worker.ts` | MiniSearch в Web Worker (путь SPA) |
+| `MyHomeLib.Ui/src/composables/useServerLibrary.ts` | Поиск и фильтры основной страницы |
+| `MyHomeLib.Ui/src/workers/searchIndex.worker.ts` | MiniSearch в standalone-сборке |
 | `Dockerfile` | Многоэтапная сборка (.NET 10 + Node.js → ASP.NET runtime, порт 8080) |
 | `docker-compose.yml` | TorrServe + Meilisearch + MyHomeLib |
 
@@ -338,7 +460,15 @@ MyHomeLibServer.slnx
 
 A self-hosted web application for searching and downloading books from the [Flibusta](https://flibusta.is/) e-book library distributed as a BitTorrent.
 
-## How it works
+## Installing this fork with a local library
+
+On a Linux host with local Docker Engine, Compose v2+, Git and Python 3.10+, clone the `feature/hp-library` branch of `Mike-iLeech/homelib-ui`. Run `python3 install.py` and open the one-time loopback link, or use `python3 install.py --terminal` over SSH. Optionally add `--library /srv/books` or `--library '//NAS/Books'` to skip the path prompt. Create the administrator before opening the site on port 5080.
+
+The read-only folder needs one INPX and FB2 ZIPs. SMB 3.1.1 supports guest access or a separate username (optionally `DOMAIN\user`) and password. Docker administrators can see credentials in the external volume options. Keep that volume and use a stable server IP. If the credentials contain commas, mount the share on the host first. Use a trusted network, as the catalog and downloads are public. Keep `.homelib` and the Docker volumes. Rerun the same installer without arguments after updating the sources. The torrent configuration below is separate.
+
+Administrators can change the library folder and SMB credentials under **Profile → Library connection**. Confirm with the administrator password over HTTPS or an SSH tunnel. The old catalog remains available while a separate index is built. Allow disk space for both indexes and a short application restart. The installer configures a local systemd helper with Docker access. Without systemd, keep `python3 manage.py` running as the installer user. The web container only sees the helper's Unix socket.
+
+## How the BitTorrent version works
 
 The Flibusta library is a single large torrent (~500 GB) containing thousands of ZIP archives with FB2 books and an INPX index file with metadata for all books.
 
@@ -497,6 +627,46 @@ For development you can point at a local INPX file and skip TorrServe entirely:
 Library__InpxPath="D:\books\flibusta_fb2_local.inpx"
 ```
 
+### Personal shelves
+
+For a monitored local ZIP library with removal checks, mount a separate persistent writable
+directory at `/data` and set `Library__ShelfPath=/data`. Keep the library read-only. Back up
+the SQLite database and session keys together. Registration is open to visitors, and guests
+can still browse and download. Use HTTPS for credentials. The first import establishes a baseline.
+Following an author adds future arrivals to an in-app feed. Metadata search covers the FB2
+headers processed so far. The More filters panel reports progress. Click column headers to
+sort, Shift-click to add a filter and Alt-click to exclude one. ZIP batches allow up to
+300 books and 512 MiB before compression. Run `python3 tests/shelf.py IMAGE` to test.
+
+### Automatic local additions
+
+With a local INPX, set `Library__ArchiveDirectory` and `Library__LocalScanSeconds=60`.
+Mount the directory read-only. After two scans with the same size and modification time,
+the server reads new ZIPs. For books missing from INPX it reads metadata from root-level
+FB2 entries and uses the ZIP entry date. With `IncludeDeleted=false` it waits for INPX
+because only INPX records withdrawals.
+
+Replace INPX under the same name to supply authoritative metadata. Search stays online.
+Missing rows are kept. With `IncludeDeleted=false`, explicit withdrawals remove books from search.
+Copy large files under temporary extensions and rename when complete. The synthetic test
+requires Docker and cached app and Meilisearch v1.24 images — `python3 tests/local-refresh.py IMAGE`.
+
+#### Removing books when a ZIP is deleted
+
+Enable `Library__RemoveMissingArchives=true` alongside local polling. After three successful
+scans with the same missing ZIPs, the server removes just their books from search. The
+directory stays read-only. Restoring a ZIP triggers import even if its timestamp is unchanged.
+
+Each check confirms individual file absence and opens the INPX and another known ZIP.
+Access errors, an empty directory or loss of more than 10% of known archives reset the
+counter. Small collections allow one removal. Automatic removal never drops the last
+archive or empties the index. Bulk removals require separate maintenance.
+This mode blocks the INPX-only `index` command, which could restore missing ZIPs.
+To rebuild, start the web server with `Library__ForceReindex=true`.
+
+Rebuilding a nonempty collection in polling mode requires disk space for a second copy.
+Missing known ZIPs defer the swap. A compatible live index stays searchable during retries.
+
 ### Indexing from the command line
 
 The index can be built without starting the web server — handy for cron or a deploy step:
@@ -535,8 +705,11 @@ npm run dev
 
 | Key | Required | Default | Description |
 |-----|----------|---------|-------------|
-| `MagnetUri` | Yes | — | Magnet URI of the library. Without it books cannot be downloaded |
-| `InpxPath` | No | — | Local `.inpx` to index without contacting TorrServe (development) |
+| `MagnetUri` | For torrents | — | Library magnet URI |
+| `InpxPath` | For a local index | — | INPX file used for indexing and served to the browser |
+| `ArchiveDirectory` | For local ZIPs | — | Read-only directory containing the ZIPs named in the INPX. Takes precedence over TorrServe |
+| `LocalScanSeconds` | No | 0 | Local ZIP and INPX polling interval in seconds. 0 disables polling |
+| `RemoveMissingArchives` | No | false | Remove books after confirming a local ZIP was deleted |
 | `Title` | No | `MyHomeLib` | Collection name, used when the INPX does not carry one |
 | `ForceReindex` | No | `false` | Rebuild on startup even when nothing changed |
 | `IncludeDeleted` | No | `true` | Index books the INPX flags as deleted. The flag means "withdrawn from the website", not "missing from the torrent" — the file is almost always there |
@@ -599,9 +772,10 @@ npm run dev
 
 - **Search** over title, author and series, with typo tolerance (Meilisearch). `ё` and `е` are treated as the same letter.
 - **Filters** — genre, language, author, series.
+- On the main page, click a value in the table to start a new search. **Shift + click** adds a filter to the current search. Middle-click opens a separate tab. Books must match every selected author and at least one of the selected genres. Click a filter below the search bar to remove it.
 - **Year** is the year a book **entered the collection**, not its publication year: the INPX carries no publication date.
 
-The SPA (`/`) still searches its own in-browser index (MiniSearch), not Meilisearch.
+The hosted SPA (`/`) checks `/api/status` and requests 30 books per page from `/api/search?catalog=true`. Meilisearch handles search and filters. Downloads use `/download/{uid}`.
 
 ---
 
@@ -618,7 +792,7 @@ Nothing is stored on the server. TorrServe fetches only the torrent pieces that 
 
 - **Server** (~100–200 MB): the INPX is held in memory only while indexing, and no book is written to disk.
 - **Meilisearch**: ~1.5–2 GB on disk for an index of ~700,000 books. RAM peaks during indexing and is capped by `MEILI_MAX_INDEXING_MEMORY`.
-- **Browser**: `/m` costs a few kilobytes per page. The SPA builds its own index in IndexedDB and uses ~300–500 MB.
+- **Browser** loads one page of results and facet counts. Only the standalone build downloads the INPX and builds an IndexedDB index.
 
 ---
 
@@ -629,7 +803,7 @@ MyHomeLibServer.slnx
 ├── MyHomeLib.Library/   # Book model, INPX parser, collection fingerprint (.NET)
 ├── MyHomeLib.Web/       # ASP.NET Core: indexing, search, OPDS, /m, downloads
 ├── MyHomeLib.Ui/        # Vue 3 + TypeScript + Vite SPA
-└── inpx-parser/         # npm package: browser-side INPX parser used by the SPA
+└── inpx-parser/         # browser-side INPX parser for the standalone build
 ```
 
 ### Key files
@@ -646,7 +820,8 @@ MyHomeLibServer.slnx
 | `MyHomeLib.Web/Services/HttpRangeStream.cs` | Seekable `Stream` backed by HTTP Range — lets `ZipArchive` read a remote ZIP without downloading all of it |
 | `MyHomeLib.Web/Controllers/OpdsController.cs` | OPDS 1.2 catalog |
 | `MyHomeLib.Web/Views/Thin/` | The no-JavaScript `/m` pages |
-| `MyHomeLib.Ui/src/workers/searchIndex.worker.ts` | MiniSearch in a Web Worker (the SPA path) |
+| `MyHomeLib.Ui/src/composables/useServerLibrary.ts` | Hosted search and filters |
+| `MyHomeLib.Ui/src/workers/searchIndex.worker.ts` | MiniSearch for the standalone build |
 | `Dockerfile` | Multi-stage build: .NET 10 SDK + Node.js → ASP.NET runtime, port 8080 |
 | `docker-compose.yml` | Starts TorrServe + Meilisearch + MyHomeLib |
 

@@ -31,10 +31,15 @@ public class IndexState
 
     public bool IsReady => Phase == IndexPhase.Ready;
 
+    // The first INPX publication may precede discovery of ZIP-only books.
+    public volatile bool LocalScanCompleted;
+
     public void Set(IndexPhase phase, string message, int percent = 0)
     {
         lock (_gate)
         {
+            // A rebuild runs on a separate index while the live one continues serving.
+            if (IsReady) return;
             Phase = phase;
             Message = message;
             Percent = Math.Clamp(percent, 0, 100);
