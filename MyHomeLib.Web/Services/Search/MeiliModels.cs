@@ -104,6 +104,7 @@ public class IndexStateDocument
     /// </summary>
     [JsonPropertyName("archives")] public Dictionary<string, string> Archives { get; set; } = [];
     [JsonPropertyName("includeDeleted")] public bool? IncludeDeleted { get; set; }
+    [JsonPropertyName("localZips")] public Dictionary<string, string>? LocalZips { get; set; }
 
     /// <summary>
     /// Shape of the indexed documents. Content fingerprints cannot see a schema change —

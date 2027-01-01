@@ -7,7 +7,7 @@ import urllib.request
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile
 
 
 def docker(*args):
@@ -69,6 +69,11 @@ def verify(root, url):
     with ZipFile(root / "2.zip", "w") as z:
         z.writestr("2.fb2", data)
         z.writestr("22.fb2", data.replace(b"Standalone", b"Bonus"))
+        z.writestr("bad.fb2", data, compress_type=ZIP_DEFLATED)
+        offset = z.getinfo("bad.fb2").header_offset + 30 + len("bad.fb2")
+    with (root / "2.zip").open("r+b") as f:
+        f.seek(offset)
+        f.write(b"\xff")  # Invalid DEFLATE block in just the last entry.
     wait_for(lambda: status()["totalBooks"] == 3)
     assert sorted(b["title"] for b in search()) == ["Announced", "Bonus", "Original"]
     print("PASS archive announced at first startup, including unlisted FB2")
@@ -143,6 +148,33 @@ def verify_withdrawals(root, url):
     print("PASS partial ZIP contents, reinstatement after unavailable ZIP")
 
 
+def verify_upgrade(root, url):
+    def books():
+        with urllib.request.urlopen(url + "/api/search?catalog=true", timeout=3) as response:
+            return json.load(response)["total"]
+
+    def launch(seconds):
+        return container("--network", "container:" + engine, "-v", str(root) + ":/library:ro",
+                         "-e", "Library__InpxPath=/library/library.inpx",
+                         "-e", "Library__ArchiveDirectory=/library", "-e", "Library__LocalScanSeconds=" + seconds,
+                         "-e", "Meili__IndexUid=legacy", "-e", "Meili__Url=http://127.0.0.1:7700", sys.argv[1])
+
+    write_inpx(root / "library.inpx", ["Original", "Two", "Three", "Announced"])
+    with launch("0"):
+        wait_for(lambda: books() == 4)
+    with launch("1"):
+        wait_for(lambda: books() >= 4)
+        with ZipFile(root / "4.zip", "w") as z:
+            z.writestr("4.fb2", "fixture")
+            z.writestr("44.fb2", "<FictionBook><description><title-info><book-title>LegacyBonus</book-title>"
+                                 "</title-info></description></FictionBook>")
+        def found():
+            with urllib.request.urlopen(url + "/api/search?catalog=true&q=LegacyBonus", timeout=3) as response:
+                return json.load(response)["total"] == 1
+        wait_for(found)
+    print("PASS migration from INPX-only index")
+
+
 if __name__ == "__main__":
     with TemporaryDirectory() as folder, container(
         "-p", "127.0.0.1::8080", "-e", "MEILI_NO_ANALYTICS=true",
@@ -166,4 +198,5 @@ if __name__ == "__main__":
                 except Exception:
                     print(docker("logs", "--tail", "30", app))
                     raise
+        verify_upgrade(root, url)
     print("PASS unchanged container IDs and PIDs")

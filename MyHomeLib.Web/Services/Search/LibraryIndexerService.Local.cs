@@ -35,6 +35,17 @@ public partial class LibraryIndexerService
             try
             {
                 var files = LocalFiles();
+                if (previous.Count == 0 && _config.IncludeDeleted)
+                {
+                    // Legacy indexes knew only INPX rows. Record which named ZIPs actually
+                    // exist at migration, without reading the whole collection over SMB.
+                    var stored = await meili.GetIndexStateAsync(ct);
+                    if (stored is { LocalZips: null })
+                    {
+                        stored.LocalZips = files.Where(p => stored.Archives.ContainsKey(p.Key)).ToDictionary();
+                        await meili.SaveIndexStateAsync(stored, ct);
+                    }
+                }
                 var stable = StableFiles(previous, files);
                 previous = files;
                 if (stable.Count > 0) appliedInpx = await ScanStableAsync(stable, appliedInpx, ct);
@@ -76,15 +87,15 @@ public partial class LibraryIndexerService
 
         // Without INPX rows we cannot tell whether a book has been withdrawn.
         if (!_config.IncludeDeleted) return appliedInpx;
+        stored.LocalZips ??= [];
         foreach (var (name, version) in stable)
         {
             ct.ThrowIfCancellationRequested();
-            if (stored.Archives.TryGetValue(name, out var known)
-                && (!known.StartsWith("zip:", StringComparison.Ordinal) || known == version)) continue;
+            if (stored.LocalZips.GetValueOrDefault(name) == version) continue;
             try
             {
-                await IndexZipAsync(name, version, null, false, ct);
-                stored.Archives[name] = version;
+                await IndexZipAsync(name, version, null, stored.Archives.ContainsKey(name), ct);
+                stored.LocalZips[name] = version;
                 await PublishLocalAsync(stored, ct);
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException
@@ -128,6 +139,7 @@ public partial class LibraryIndexerService
                 foreach (var batch in rows.Select(BookDocument.From).Chunk(_config.IndexBatchSize))
                     await FlushAsync(batch, ct);
                 stored.Archives[name] = complete ? signature.Archives[name] : "pending";
+                (stored.LocalZips ??= [])[name] = version;
                 if (!complete) _waitingForZip[name] = version;
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException
@@ -188,7 +200,7 @@ public partial class LibraryIndexerService
             {
                 batch.Add(BookDocument.From(LocalFb2.Read(entry, name)));
             }
-            catch (System.Xml.XmlException ex)
+            catch (Exception ex) when (ex is System.Xml.XmlException or InvalidDataException or NotSupportedException)
             {
                 logger.LogWarning("[Index] {Archive}/{File}: {Error}", name, entry.Name, ex.Message);
             }
