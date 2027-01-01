@@ -19,6 +19,9 @@ public class LibraryConfig
     /// <summary>Read indexed books from ZIPs in this directory instead of TorrServe.</summary>
     public string? ArchiveDirectory { get; set; }
 
+    /// <summary>Poll local ZIPs and INPX in serve mode. Zero disables automatic additions.</summary>
+    public int LocalScanSeconds { get; set; }
+
     /// <summary>Human-readable collection name, shown in OPDS and the thin UI.</summary>
     public string Title { get; set; } = "MyHomeLib";
 

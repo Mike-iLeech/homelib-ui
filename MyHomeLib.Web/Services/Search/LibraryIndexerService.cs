@@ -25,7 +25,7 @@ public enum IndexOutcome
 /// Skips the whole thing when the stored signature matches the INPX on hand, so a
 /// container restart is seconds rather than minutes.
 /// </summary>
-public class LibraryIndexerService(
+public partial class LibraryIndexerService(
     IServiceScopeFactory scopeFactory,
     MeiliClient meili,
     IndexState state,
@@ -72,6 +72,8 @@ public class LibraryIndexerService(
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         var delay = PassRetryDelay;
+        var monitor = _config.LocalScanSeconds > 0 && !string.IsNullOrWhiteSpace(_config.InpxPath)
+            && !string.IsNullOrWhiteSpace(_config.ArchiveDirectory);
 
         try
         {
@@ -79,13 +81,15 @@ public class LibraryIndexerService(
             {
                 try
                 {
-                    await IndexAsync(ct);
+                    await IndexAsync(ct, monitor);
+                    if (monitor) await MonitorLocalAsync(ct);
                     return;
                 }
                 // After a host reboot the containers start in any order (Docker's restart
                 // policy ignores depends_on), so a dependency being down is expected and
                 // passes by itself. Giving up would leave the library down until a restart.
-                catch (Exception ex) when (IsTransient(ex) && !ct.IsCancellationRequested)
+                catch (Exception ex) when (!ct.IsCancellationRequested && (IsTransient(ex)
+                    || (monitor && ex is IOException or InvalidDataException or UnauthorizedAccessException)))
                 {
                     logger.LogError(ex, "[Index] startup indexing failed, next attempt in {Delay}", delay);
 
@@ -120,7 +124,7 @@ public class LibraryIndexerService(
     /// Runs one indexing pass. Public so the <c>index</c> command can drive it without a web
     /// host; the hosted service is just this method on a background thread.
     /// </summary>
-    public async Task<IndexOutcome> IndexAsync(CancellationToken ct)
+    public async Task<IndexOutcome> IndexAsync(CancellationToken ct, bool monitor = false)
     {
         state.Set(IndexPhase.WaitingForSearchEngine, "Waiting for the search engine");
 
@@ -140,6 +144,16 @@ public class LibraryIndexerService(
         var recordLooksTrustworthy = stored is not null
             && stored.SchemaVersion == DocumentSchemaVersion
             && documentsHeld >= stored.Total;
+
+        // Serve the last good local index immediately, even if the share is still mounting.
+        // Only the monitor should apply changes from files that might still be copying.
+        if (monitor && _config.IncludeDeleted && !_config.ForceReindex && recordLooksTrustworthy && stored is { Total: > 0 })
+        {
+            await meili.ApplySettingsAsync(meili.IndexUid, BookIndexSettings, ct);
+            state.Ready(stored.Total, stored.CollectionTitle, stored.CollectionVersion,
+                DateTimeOffset.TryParse(stored.IndexedAt, out var at) ? at : DateTimeOffset.UtcNow);
+            return IndexOutcome.ServedExisting;
+        }
 
         if (stored is { Total: > 0 } && documentsHeld < stored.Total)
         {
@@ -173,6 +187,7 @@ public class LibraryIndexerService(
                 using var signatureStream = new MemoryStream(inpx, writable: false);
                 // Fingerprint the same set that will be indexed, or the counts disagree.
                 fingerprint = InpxSignature.Compute(signatureStream, _config.IncludeDeleted);
+                if (monitor && fingerprint.BookCount == 0) throw new InvalidDataException("Empty local INPX.");
                 break;
             }
             catch (Exception ex) when ((ex is InvalidDataException || IsTransient(ex)) && !ct.IsCancellationRequested)
@@ -353,11 +368,11 @@ public class LibraryIndexerService(
             return 0;
         }
 
-        state.Set(IndexPhase.Indexing, "Indexing books", 0);
+        if (!state.IsReady) state.Set(IndexPhase.Indexing, "Indexing books", 0);
 
         using var stream = new MemoryStream(inpx, writable: false);
         var library = new InpxLibrary();
-        var progress = new Progress<InpxProgress>(p =>
+        var progress = state.IsReady ? null : new Progress<InpxProgress>(p =>
             state.Progress(p.Percent, $"Indexing books — {p.BooksRead:N0} scanned"));
 
         var batch = new List<BookDocument>(_config.IndexBatchSize);

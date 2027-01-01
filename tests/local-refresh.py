@@ -1,0 +1,114 @@
+"""Run with python3 tests/local-refresh.py IMAGE on a Docker host. Uses only synthetic books."""
+import json
+import subprocess
+import sys
+import time
+import urllib.request
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile
+
+
+def docker(*args):
+    return subprocess.check_output(["docker", *args], text=True, timeout=30).strip()
+
+
+@contextmanager
+def container(*args):
+    cid = docker("run", "--rm", "-d", "--pull=never", *args)
+    identity = "{{.Id}} {{.State.Pid}} {{.Name}} {{.Path}} {{json .Args}}"
+    initial = docker("inspect", "-f", identity, cid)
+    try:
+        yield cid
+        assert docker("inspect", "-f", identity, cid) == initial
+    finally:
+        if docker("inspect", "-f", identity, cid) == initial:
+            docker("stop", cid)
+
+
+def wait_for(check):
+    for _ in range(90):
+        try:
+            if check():
+                return
+        except OSError:
+            pass
+        time.sleep(0.25)
+    raise AssertionError("Timed out waiting for " + str(check))
+
+
+def write_inpx(path, titles):
+    with ZipFile(path, "w") as z:
+        for i, title in enumerate(titles, 1):
+            row = "\x04".join(["Test,Author", "sf", title, "", "", str(i), "100",
+                               str(i), "0", "fb2", "2026-01-01", "en"])
+            z.writestr(f"{i}.inp", row)
+
+
+def verify(root, url):
+    def get(path):
+        with urllib.request.urlopen(url + path, timeout=3) as response:
+            return response.read()
+
+    def status():
+        return json.loads(get("/api/status"))
+
+    def search():
+        return json.loads(get("/api/search?catalog=true"))["books"]
+
+    data = b'<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0"><description><title-info>' \
+           b'<author><first-name>Test</first-name><last-name>Writer</last-name></author>' \
+           b'<genre>sf</genre><book-title>Standalone</book-title><lang>en</lang>' \
+           b'</title-info></description><body/></FictionBook>'
+    wait_for(lambda: status()["ready"])
+    assert [b["title"] for b in search()] == ["Original"]
+    second = root / "2.zip"
+    second.write_bytes(b"partial")
+    time.sleep(3)
+    assert status()["ready"] and len(search()) == 1
+    with ZipFile(second, "w") as z:
+        z.writestr("2.fb2", data)
+    wait_for(lambda: status()["totalBooks"] == 2)
+    book = next(b for b in search() if b["title"] == "Standalone")
+    assert book["authors"] == "Test Writer" and book["genres"] == ["sf"]
+    assert get("/download/" + book["uid"]) == data
+    inpx = root / "library.inpx"
+    inpx.write_bytes(b"partial")
+    time.sleep(3)
+    assert status()["ready"] and len(search()) == 2
+    write_inpx(inpx, ["Original", "Official", "Third"])
+    time.sleep(3)
+    assert len(search()) == 2
+    with ZipFile(root / "3.zip", "w") as z:
+        z.writestr("3.fb2", data)
+    wait_for(lambda: status()["totalBooks"] == 3)
+    assert sorted(b["title"] for b in search()) == ["Official", "Original", "Third"]
+    assert get("/download/" + book["uid"]) == data
+    before = status()["indexedAt"]
+    time.sleep(3)
+    assert status()["indexedAt"] == before
+    print("PASS partial ZIP, ZIP-only, broken INPX, INPX before ZIP, stable UID, idle scan")
+
+
+if __name__ == "__main__":
+    with TemporaryDirectory() as folder, container(
+        "-p", "127.0.0.1::8080", "-e", "MEILI_NO_ANALYTICS=true",
+        "getmeili/meilisearch:v1.24"
+    ) as engine:
+        root = Path(folder)
+        root.chmod(0o755)
+        write_inpx(root / "library.inpx", ["Original"])
+        with ZipFile(root / "1.zip", "w") as z:
+            z.writestr("1.fb2", "fixture")
+        url = "http://" + docker("port", engine, "8080/tcp")
+        with container("--network", "container:" + engine, "-v", folder + ":/library:ro",
+                       "-e", "Library__InpxPath=/library/library.inpx",
+                       "-e", "Library__ArchiveDirectory=/library", "-e", "Library__LocalScanSeconds=1",
+                       "-e", "Meili__Url=http://127.0.0.1:7700", sys.argv[1]) as app:
+            try:
+                verify(root, url)
+            except Exception:
+                print(docker("logs", "--tail", "30", app))
+                raise
+    print("PASS unchanged container IDs and PIDs")

@@ -147,6 +147,20 @@ Meili__ApiKey="ваш-ключ"
 Library__InpxPath="D:\books\flibusta_fb2_local.inpx"
 ```
 
+### Автоматическое пополнение локальной библиотеки
+
+Для сервера с локальным INPX задайте `Library__ArchiveDirectory` и `Library__LocalScanSeconds=60`.
+Подключите папку только для чтения. После двух проверок с одинаковыми размером и временем
+изменения сервер добавляет книги из новых ZIP. Если их ещё нет в INPX, он читает описание
+из FB2 в корне ZIP. Для таких книг дата берётся из записи ZIP. При `IncludeDeleted=false`
+сервер ждёт INPX, поскольку только он содержит отметку об удалении.
+
+Обновляйте INPX под прежним именем. Сведения из него имеют приоритет. Поиск остаётся
+доступным. Фоновые обновления не удаляют книги. Для удаления записей требуется отдельная
+пересборка. Крупные файлы лучше копировать с временным расширением и переименовывать
+после завершения. Проверка на тестовых данных требует Docker и локальных образов
+приложения и Meilisearch v1.24 — `python3 tests/local-refresh.py IMAGE`.
+
 ### Индексация из командной строки
 
 Индекс можно построить без запуска веб-сервера — удобно для cron или шага деплоя:
@@ -188,6 +202,7 @@ npm run dev
 | `MagnetUri` | Для торрента | — | Магнет-ссылка библиотеки |
 | `InpxPath` | Для локального индекса | — | Путь к файлу INPX для индексации и загрузки в браузер |
 | `ArchiveDirectory` | Для локальных ZIP | — | Каталог с архивами из INPX. Подключите его только для чтения. Приоритет перед TorrServe |
+| `LocalScanSeconds` | Нет | 0 | Интервал проверки локальных архивов и INPX в секундах. 0 отключает проверку |
 | `Title` | Нет | `MyHomeLib` | Название коллекции, если его нет в самом INPX |
 | `ForceReindex` | Нет | `false` | Переиндексировать при старте, даже если ничего не изменилось |
 | `IncludeDeleted` | Нет | `true` | Индексировать книги, помеченные в INPX как удалённые. Флаг означает «снято с сайта», а не «нет в торренте» — файл почти всегда на месте |
@@ -499,6 +514,19 @@ For development you can point at a local INPX file and skip TorrServe entirely:
 Library__InpxPath="D:\books\flibusta_fb2_local.inpx"
 ```
 
+### Automatic local additions
+
+With a local INPX, set `Library__ArchiveDirectory` and `Library__LocalScanSeconds=60`.
+Mount the directory read-only. After two scans with the same size and modification time,
+the server reads new ZIPs. For books missing from INPX it reads metadata from root-level
+FB2 entries and uses the ZIP entry date. With `IncludeDeleted=false` it waits for INPX
+because only INPX records withdrawals.
+
+Replace INPX under the same name to supply authoritative metadata. Search stays online.
+Background updates never remove books. Use a separate rebuild for deletions.
+Copy large files under temporary extensions and rename when complete. The synthetic test
+requires Docker and cached app and Meilisearch v1.24 images — `python3 tests/local-refresh.py IMAGE`.
+
 ### Indexing from the command line
 
 The index can be built without starting the web server — handy for cron or a deploy step:
@@ -540,6 +568,7 @@ npm run dev
 | `MagnetUri` | For torrents | — | Library magnet URI |
 | `InpxPath` | For a local index | — | INPX file used for indexing and served to the browser |
 | `ArchiveDirectory` | For local ZIPs | — | Read-only directory containing the ZIPs named in the INPX. Takes precedence over TorrServe |
+| `LocalScanSeconds` | No | 0 | Local ZIP and INPX polling interval in seconds. 0 disables polling |
 | `Title` | No | `MyHomeLib` | Collection name, used when the INPX does not carry one |
 | `ForceReindex` | No | `false` | Rebuild on startup even when nothing changed |
 | `IncludeDeleted` | No | `true` | Index books the INPX flags as deleted. The flag means "withdrawn from the website", not "missing from the torrent" — the file is almost always there |

@@ -181,7 +181,7 @@ public class MeiliClient(HttpClient http, IOptions<MeiliConfig> config, ILogger<
 
         using var resp = await http.SendAsync(request, ct);
         if (resp.StatusCode is HttpStatusCode.NotFound) return null;
-        if (!resp.IsSuccessStatusCode) return null;
+        await EnsureSuccessAsync(resp, ct);
 
         return await ReadAsync<IndexStateDocument>(resp, ct);
     }
